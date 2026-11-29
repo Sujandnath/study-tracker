@@ -935,7 +935,11 @@
       ${locked || x.kind === 'study' || x.kind === 'sleep' || x.kind === 'break' ? '' : `<div class="field" id="c-earnbox"><label class="chk"><input type="checkbox" id="c-earn" ${x.earn ? 'checked' : ''}> Small reward for logging this (routine)</label>
         <div class="row" style="margin-top:8px"><div class="field grow"><label>Points each</label><input type="number" id="c-epts" min="1" max="20" value="${x.earn ? x.earn.pts : 2}"></div>
         <div class="field grow"><label>Max per day</label><input type="number" id="c-emax" min="1" max="10" value="${x.earn ? x.earn.max : 1}"></div>
-        <div class="field grow"><label>Min minutes</label><input type="number" id="c-emin" min="0" max="120" value="${x.earn ? x.earn.min : 5}"></div></div></div>`}`, () => {
+        <div class="field grow"><label>Min minutes</label><input type="number" id="c-emin" min="0" max="120" value="${x.earn ? x.earn.min : 5}"></div></div></div>
+        <div class="field" id="c-brkbox"><label class="chk"><input type="checkbox" id="c-brk" ${bkOn(x) ? 'checked' : ''}> Offer as a break option after a focus round</label>
+        <div class="row" style="margin-top:8px"><div class="field grow"><label>Break length (minutes)</label><input type="number" id="c-brkmin" min="5" max="30" value="${x.id ? bkLen(x) : 10}"></div>
+        <div class="field grow"><label>Icon (emoji)</label><input type="text" id="c-brkicon" maxlength="4" value="${esc(x.brkIcon || '')}" placeholder="${x.name ? bkIcon(x) : '🌿'}"></div></div>
+        <p class="note">Up to 30 minutes if it earns a reward (like meals); otherwise up to 10, so your chain stays safe.</p></div>`}`, () => {
       const name = $('#c-name').value.trim();
       if (!name) { toast('Give the category a name'); return false; }
       if (cats().some((y) => y.name.toLowerCase() === name.toLowerCase() && (!existing || y.id !== existing.id))) { toast('A category with that name already exists'); return false; }
@@ -943,6 +947,11 @@
       Object.assign(rec, { name, color: $('#c-color').value || x.color, kind: locked ? existing.kind : $('#c-kind').value });
       const eb = $('#c-earn');
       rec.earn = eb && eb.checked && rec.kind === 'neutral' ? { pts: Math.max(1, +$('#c-epts').value || 2), max: Math.max(1, +$('#c-emax').value || 1), min: Math.max(0, +$('#c-emin').value || 0) } : null;
+      const bb = $('#c-brk');
+      if (bb && rec.kind === 'neutral') {
+        rec.brk = !!bb.checked; const bm = Math.round(+$('#c-brkmin').value || 0); if (bm) rec.brkMin = Math.min(30, Math.max(5, bm)); else delete rec.brkMin;
+        const bi = ($('#c-brkicon').value || '').trim(); if (bi) rec.brkIcon = bi; else delete rec.brkIcon;
+      } else { delete rec.brk; delete rec.brkMin; delete rec.brkIcon; }
       touch(rec);
       if (!existing) data.categories.push(rec);
       persist(true); render();
@@ -1657,7 +1666,7 @@
           <input type="text" data-bind="run-comment" placeholder="Add a comment (optional)" value="${esc(t.comment)}">
           <div class="timer-extra">
             <button class="linkbtn" data-action="switch-topic">⇄ Switch topic</button>
-            ${isStudyTimer(t) && (() => { const a = roundNow(); return !a.done && a.acc >= ROUND_EARLY_FROM; })() ? `<button class="linkbtn" data-action="break-now">☕ ${roundNow().acc >= ROUND_EARLY ? 'Take the break now (round counts)' : 'Take a break now (minutes kept)'}</button>` : ''}
+            ${isStudyTimer(t) && (() => { const a = roundNow(); return a.bankOn || (!a.done && a.acc >= ROUND_EARLY_FROM); })() ? `<button class="linkbtn" data-action="break-now">☕ ${roundNow().bankOn ? 'Take a break' + (roundNow().bank ? ' (bank ' + Math.floor(roundNow().bank / 60) + ' min)' : '') : roundNow().acc >= ROUND_EARLY ? 'Take the break now (round counts)' : 'Take a break now (minutes kept)'}</button>` : ''}
             ${isStudyTimer(t) && lastRoundOk() ? '<button class="linkbtn" data-action="last-round">🏁 Finish as my last round</button>' : ''}
             ${isStudyTimer(t) && emergencyOk() ? `<button class="linkbtn" data-action="emergency">🚿 ${emLabel()}</button>` : ''}
             ${t.roundBreak && !t.emergency && !roundNow().emUsed ? '<button class="linkbtn" data-action="need-longer">⏱ Need longer? Use emergency break</button>' : ''}
@@ -2380,8 +2389,10 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 82, APP_DATE = '26 Nov 2026';
+  const APP_VERSION = 84, APP_DATE = '29 Nov 2026';
   const CHANGELOG = [
+    [84, '29 Nov', 'Break bank: studying past an hour now just flows into the next round with no forced break. Each finished hour pays its reward at once and banks 10 minutes of break time (max 60). Take it any time with Take a break, in one go or in pieces. You keep the chain if you are back within your bank + 5 minutes (never less than 15). Emergency breaks, restore and Last round work as before. Applies from 29 Nov; earlier days keep the old rules.'],
+    [83, '27 Nov', 'Break picker: when a round ends (or you tap Take the break now) you choose what the break is: plain break, active break, or an activity such as meal, shower, meditation or your own (tick Offer as a break option on a category, with its own length and icon). The card shows the reward, when the break ends, and when you must be back to keep your chain.'],
     [82, '27 Nov', 'Early bedtime bonus: +15 when the sleep you log starts before 12:30 am (and lasts 5+ hours). No penalty for later. The points, the cutoff time and the minimum sleep are in Points settings.'],
     [81, '27 Nov', 'Pausing a study timer now costs 5 points per full minute (under a minute is free), taken from that day\'s earnings and never below 0; change it under Points settings. The browser tab icon turns red while paused. "Take the break now" opens the same Round dialog (keep studying, last round, emergency, active break). The Focus chain card now always shows the round you just finished, so the rows add up to what you earned.'],
     [80, '26 Nov', 'The running / paused timer card in the side bar now stays visible on every page, including Today (on a phone it still hides on Today, where the big timer is). When the timer is paused the card turns red with a bold, pulsing PAUSED so you cannot miss it.'],
@@ -2455,13 +2466,14 @@
         `Each subject you skip costs <b>−${v.missSubject}</b> at the end of the day. This counts from ${cfg.subjFrom ? fmtLong(cfg.subjFrom) : 'today'}.`,
         `Weekly: studying every subject during a week earns <b>+${v.allSubjects}</b>.`])}
       ${sec('Focus rounds', [
-        `<b>60 minutes</b> of study, across any topics or blocks, is one round. Pauses do not count as breaks. A round pays <b>the moment its hour is done</b>.`,
-        `<b>55 minutes is enough:</b> if a round has <b>55 minutes or more</b> of study and you then take a break of 8 minutes or more, it counts as a full hour (and pays). The <b>Break now</b> button, offered from 45 minutes, starts that break for you. Before 55 minutes it is a normal mid-round break and your minutes are kept.`,
-        `After a full hour, a break of <b>8+ minutes</b> ends the round. Come back within <b>15 minutes</b> and the next round starts: the chain continues. The break and the return only keep the chain; the reward is already yours.`,
+        `<b>60 minutes</b> of study, across any topics or blocks, is one round. Pauses do not count as breaks. <b>Studying past the hour just flows into the next round</b>: there is no forced break. Each finished hour <b>pays its reward at once</b>.`,
+        `<b>Break bank:</b> every finished hour banks <b>10 minutes</b> of break time (up to 60). Take it whenever you like, in one go or in pieces, with <b>Take a break</b>. It resets each day.`,
+        `Coming back from a break: be back within <b>your bank + 5 minutes</b> (never less than 15) to keep the chain. The time you spend away is taken out of the bank. Example: after 2 hours you have 20 minutes banked, so you can be away up to 25 minutes.`,
         `Reward from round 2: <b>+${v.roundBase}</b>, then <b>+${v.roundStep}</b> more for each round, up to <b>+${v.roundCap}</b>. Round 1 pays nothing; it starts the chain. A round's reward depends on its number in the chain, and it is counted per day.`,
-        `Away more than 15 minutes, whether after a full hour or in the middle of a round: the chain resets to Round 1 and the round's minutes are lost. A break of 8 to 15 minutes in the middle of a round keeps your minutes.`,
+        `Away longer than that, the chain resets to Round 1 and the bank is emptied (you can restore it, see below). Before you finish Round 1 there is no chain yet: a break of 8 to 15 minutes keeps your minutes, longer loses them.`,
+        `<i>Days before 29 Nov 2026 keep the older rules (break after each hour, back within 15 minutes).</i>`,
         `<b>Restore your chain:</b> if you lose your chain after a full hour (any round, Round 1 too), you can pay to keep it, <b>any time the same day</b>. The price is <b>twice what the next round would pay</b> (at least 20), plus <b>10 for each full hour you were away beyond the first</b>, never more than 80 points: ${restorePrice(1, 30)} for Round 1, ${restorePrice(2, 30)} for Round 2, ${restorePrice(5, 30)} for Round 5 when you were away 30 minutes. Once per day, and only if you have the points. You find it on the Focus chain card in Today’s goals, or in the question you get when you come back late. This also works on a chain you closed yourself with Last round ("Reopen the chain"): you carry on to the next round. Undoing the purchase in Spent brings the chain loss back.`,
-        `<b>Skip break:</b> while a round break or emergency break is running you can skip it. After a full round it counts as taken, so the next round starts. Mid-round, skipping changes nothing.`])}
+        `<b>Skip break:</b> while a break or emergency break is running you can go back to studying at any time; only the time you actually spent is taken from the bank.`])}
       ${sec('Last round', [
         `Finish a round early with <b>at least 30 minutes</b> in it and the topic marked complete. You are paid at once, in proportion to the time: 45 of 60 minutes pays 75% of that round's reward. No break is needed.`,
         `It ends the chain for the day and can be used <b>once a day</b>. Studying again later starts a new chain at Round 1.`])}
@@ -2479,7 +2491,8 @@
         `<b>Fuel bonus:</b> on days you reach the Move goal, your study-minute points get <b>+${v.fuel}%</b>.`,
         `<b>Active break:</b> when a focus round ends you can start a 10 minute <b>active break</b> (stretching, a walk, exercises) instead of a normal break. It counts as your break, earns <b>+${v.activeBrk}</b> when it lasts 8+ minutes (up to ${v.activeMax} a day), and its minutes count toward the Move goal.`])}
       ${sec('Routine logging', [
-        `Logging routine activities (meals, shower and any category with a reward set) earns small points, up to <b>${v.routineCap} a day</b>. Set each category's reward and minimum time in Topics & Presets.`])}
+        `Logging routine activities (meals, shower and any category with a reward set) earns small points, up to <b>${v.routineCap} a day</b>. Set each category's reward and minimum time in Topics & Presets.`,
+        `<b>Choosing a break:</b> when a focus round ends you pick what the break is: a plain break, an active break, or any activity you have set up (meals, shower, meditation, or your own, such as a call home). Each one pays by its own rules above. In Topics & Presets tick <b>Offer as a break option</b> on a category to add it, and set its length and icon. Activities that earn a reward can run up to 30 minutes without using an emergency break; the others stay within 10 minutes so your chain is safe.`])}
       ${sec('Sleep', [
         `Logging sleep earns <b>+${v.sleep}</b>.`,
         ...(v.bedBonus > 0 ? [`<b>Early bedtime:</b> a sleep entry that starts between 6 pm and <b>${clock12(v.bedBy)}</b> and lasts at least <b>${v.bedMinH} hours</b> earns another <b>+${v.bedBonus}</b>, once a day. A later bedtime earns nothing extra, and there is no penalty for it.`] : [])])}
@@ -4342,7 +4355,7 @@
     if (v.roundBase > 0) { const rs = roundNow(), nx = roundPts(rs.k), got = rs.events.reduce((n, e) => n + e.pts, 0);
       if (rs.closed) push({ id: 'rounds', name: 'Focus rounds', pts: 0, state: 'done', dn: `Ended for today after round ${rs.closed.k} (${short(rs.closed.sec)}) · earned +${got}` });
       else push({ id: 'rounds', name: 'Focus rounds', pts: rs.done ? roundPts(rs.k + 1) : nx, state: 'open', pct: Math.min(100, rs.acc / ROUND_SEC * 100),
-        note: `${rs.done ? `Round ${rs.k} done${nx ? ` (+${nx} paid)` : ''}: break due (10 min, back within 15 to keep the chain)` : `Round ${rs.k} · ${short(rs.acc)} of 1h`}${!rs.done ? (nx ? ` · +${nx} when the hour is done` : ' · round 1 starts your chain') : ''}${got ? ` · earned +${got} today` : ''}` }); }
+        note: `${rs.done ? `Round ${rs.k} done${nx ? ` (+${nx} paid)` : ''}: break due (10 min, back within 15 to keep the chain)` : `Round ${rs.k} · ${short(rs.acc)} of 1h`}${!rs.done ? (nx ? ` · +${nx} when the hour is done` : ' · round 1 starts your chain') : ''}${rs.bankOn && rs.bank ? ` · break bank ${Math.floor(rs.bank / 60)} min` : ''}${got ? ` · earned +${got} today` : ''}` }); }
     // 8a2. routine logging
     if (v.routineCap > 0) { const ri = routineInfo(sess, tm);
       if (ri.length) {
@@ -4595,7 +4608,7 @@
   const CHAIN_WIN = 86400, LATE_ASK_WIN = 3600; // a lost chain can be bought back any time today; the question on return is asked up to 60 minutes late
   // twice what the next round would have paid (20 to 80), plus 10 for each full hour away beyond the first (still at most 80)
   const restorePrice = (k, gapMin) => Math.min(80, Math.max(20, 2 * roundPts(k + 1)) + 10 * Math.max(0, Math.floor((gapMin || 0) / 60) - 1));
-  function roundsOf(sessList, tmLive) {
+  function roundsOfOld(sessList, tmLive) {
     const it = sessList.filter((s) => kindOf(s.type) === 'study' && s.seconds >= 60).map((s) => ({ st: s.start, sec: s.seconds, en: s.start + (s.seconds + (s.pausedSec || 0)) * 1000, last: !!s.lastRound, eb: !!s.emBefore, early: !!s.earlyBrk }));
     if (tmLive && kindOf(tmLive.type) === 'study') it.push({ st: tmLive.startWall, sec: Math.round(elapsedMs(tmLive) / 1000), en: Date.now(), last: !!tmLive.lastRound, eb: !!tmLive.emBefore });
     it.sort((a, b) => a.st - b.st);
@@ -4656,6 +4669,72 @@
     }
     return { k, acc, events, parts, log, maxK, doneN, paid: paid && acc >= ROUND_SEC, lastEn: last, late, done: acc >= ROUND_SEC, closed, emUsed: emN >= ROUND_EM_N, emN, emActive: !!(tmLive && tmLive.emergency) };
   }
+  // ---- v84 break bank: every full hour pays its round at once and banks 10 minutes of break time ----
+  const BANK_FROM = '2026-11-29', BANK_PER = 600, BANK_MAX = 3600, BANK_GRACE = 300;
+  const allowSec = (bank) => Math.max(ROUND_RET, bank + BANK_GRACE);
+  function roundsOf(sessList, tmLive) {
+    const d = sessList.length ? sessList[0].date : todayStr();
+    if (d < BANK_FROM) { const r = roundsOfOld(sessList, tmLive); r.bankOn = false; r.bank = 0; r.bankLeft = 0; r.allow = ROUND_RET; return r; }
+    return roundsOfBank(sessList, tmLive);
+  }
+  function roundsOfBank(sessList, tmLive) {
+    const it = sessList.filter((s) => kindOf(s.type) === 'study' && s.seconds >= 60).map((s) => ({ st: s.start, sec: s.seconds, en: s.start + (s.seconds + (s.pausedSec || 0)) * 1000, last: !!s.lastRound, eb: !!s.emBefore }));
+    if (tmLive && kindOf(tmLive.type) === 'study') it.push({ st: tmLive.startWall, sec: Math.round(elapsedMs(tmLive) / 1000), en: Date.now(), last: !!tmLive.lastRound, eb: !!tmLive.emBefore });
+    it.sort((a, b) => a.st - b.st);
+    const ems = sessList.filter((s) => s.emergency).map((s) => s.start);
+    if (tmLive && tmLive.emergency) ems.push(tmLive.startWall);
+    const rcat = new Set(live(data.categories).filter((c) => c.earn && c.earn.pts > 0 && c.kind === 'neutral').map((c) => c.id));
+    const rts = sessList.filter((s) => rcat.has(s.type) && !s.emergency && s.seconds >= 60).map((s) => s.start);
+    const crs = live(data.redemptions).filter((r) => r.chainRestore).map((r) => r.after), cbAt = (l) => crs.some((c) => Math.abs(c - l) <= 120000);
+    let parts = [], k = 1, acc = 0, last = null, closed = null, emN = 0, maxK = 1, doneN = 0, bank = 0, rstart = null; const events = [], log = [];
+    const rowRound = (how, pts) => log.push({ t: 'round', k, st: rstart !== null ? rstart : last, en: last, min: acc, how, pts: pts === undefined ? roundPts(k) : pts });
+    const reset = () => { k = 1; acc = 0; bank = 0; emN = 0; parts = []; rstart = null; };
+    it.forEach((x) => {
+      closed = null;
+      if (last !== null) {
+        const gap = (x.st - last) / 1000, inGap = (t0) => t0 >= last - 120000 && t0 < x.st;
+        if (gap >= ROUND_BRK) {
+          const allow = allowSec(bank);
+          const em = emN < ROUND_EM_N && ((gap <= emGap(emN) && ems.some(inGap)) || (gap <= emMax(emN) && x.eb));
+          const rt = !em && gap <= ROUND_EM_MAX && rts.some(inGap);
+          const cb = !em && !rt && k >= 2 && gap <= CHAIN_WIN && cbAt(last);
+          if (em) emN++;
+          else if (gap <= allow || rt || cb) bank = Math.max(0, bank - gap);
+          else { if (k >= 2) { log.push({ t: 'end', k: k - 1, why: 'late', last, at: x.st, gapMin: Math.round(gap / 60), lim: Math.round(allow / 60), restorable: gap <= CHAIN_WIN }); } reset(); }
+        }
+      }
+      maxK = Math.max(maxK, k);
+      if (rstart === null) rstart = x.st;
+      last = last === null ? x.en : Math.max(last, x.en); parts.push({ st: x.st, sec: x.sec, eb: x.eb });
+      let left = x.sec; // minutes flow into the current round and spill into the next one
+      while (acc + left >= ROUND_SEC) {
+        left -= ROUND_SEC - acc; acc = ROUND_SEC; const p = roundPts(k); if (p) events.push({ k, pts: p });
+        rowRound('done'); doneN++; bank = Math.min(BANK_MAX, bank + BANK_PER); k++; acc = 0; parts = []; rstart = null; maxK = Math.max(maxK, k);
+      }
+      acc += left; if (rstart === null && acc > 0) rstart = x.st;
+      if (x.last && acc >= ROUND_SEC / 2) { // last round: at least half an hour of it, topic finished. Pays in proportion to the time
+        const p = Math.round(roundPts(k) * Math.min(1, acc / ROUND_SEC)); if (p) events.push({ k, pts: p, last: true });
+        if (cbAt(last)) { rowRound('last', p); k++; acc = 0; parts = []; rstart = null; bank = Math.min(BANK_MAX, bank + BANK_PER); }
+        else { closed = { k, pts: p, sec: acc }; rowRound('last', p); reset(); }
+      }
+    });
+    let late = null, bankLeft = bank;
+    if (last !== null && !(tmLive && kindOf(tmLive.type) === 'study')) {
+      const away = (Date.now() - last) / 1000, allowNow = allowSec(bank);
+      const rtNow = away <= ROUND_EM_MAX && rts.some((t0) => t0 >= last - 120000), cbNow = k >= 2 && away <= CHAIN_WIN && cbAt(last), emRun = emNowTest(ems, last);
+      const canEm = emN < ROUND_EM_N && away <= emMax(emN);
+      bankLeft = Math.max(0, bank - Math.max(0, away - ROUND_BRK));
+      if (emN < ROUND_EM_N && away <= emGap(emN) && emRun) emN++;
+      else if (away >= ROUND_BRK && away > allowNow && !rtNow && !cbNow) {
+        if (k >= 2) {
+          log.push({ t: 'end', k: k - 1, why: 'late', last, at: Date.now(), gapMin: Math.round(away / 60), lim: Math.round(allowNow / 60), restorable: true, now: true });
+          if (away <= allowNow + LATE_ASK_WIN) late = { k: k - 1, acc, last, canEm, canBuy: true, gapMin: Math.round(away / 60), lim: Math.round(allowNow / 60) };
+        }
+        reset(); bankLeft = 0;
+      }
+    }
+    return { k, acc, events, parts, log, maxK, doneN, paid: false, lastEn: last, late, done: false, closed, emUsed: emN >= ROUND_EM_N, emN, emActive: !!(tmLive && tmLive.emergency), bank, bankLeft, allow: allowSec(bank), bankOn: true };
+  }
   // routine logging: small rewards for categories that have "earn" set (meals, shower...), capped per day
   function routineInfo(sessList, tmLive) {
     const tmSec = tmLive ? Math.round(elapsedMs(tmLive) / 1000) : 0;
@@ -4671,8 +4750,9 @@
     const r = roundNow(), t = data.timer;
     if (r.closed) return `Last round done · +${r.closed.pts}`;
     if (r.emActive) return r.lastEn ? `Emergency break · chain safe · back by ${hhmm(r.lastEn + emMax(Math.max(0, r.emN - 1)) * 1000)}` : 'Emergency break · chain safe';
+    if (r.bankOn) { const b = `Round ${r.k} · ${Math.floor(r.acc / 60)}/60 min${r.bankLeft ? ` · bank ${Math.floor(r.bankLeft / 60)}m` : ''}`; return r.k >= 2 && r.lastEn && t && !isStudyTimer(t) ? `${b} · back by ${hhmm(r.lastEn + retWin(t, r) * 1000)}` : b; }
     const base = r.done ? `Round ${r.k} · break due · ${short(r.acc)}` : `Round ${r.k} · ${Math.floor(r.acc / 60)}/60 min`;
-    if (r.done && r.lastEn && t && !isStudyTimer(t)) return `${base} · back by ${hhmm(r.lastEn + ROUND_RET * 1000)}`;
+    if (r.done && r.lastEn && t && !isStudyTimer(t)) return `${base} · back by ${hhmm(r.lastEn + retWin(t) * 1000)}`;
     return base;
   };
   function restoreChain(after, k, gapMin) {
@@ -4692,7 +4772,7 @@
     if (l.canEm) btns.push({ label: 'Yes, emergency (free)', cls: 'primary', fn: () => { if (data.timer) { data.timer.emBefore = true; data.timerUpdatedAt = Date.now(); persist(true); render(); toast('Emergency break used. Chain kept.'); } } });
     const why = l.canEm ? `If it was a shower, meal or something urgent, use one of your <b>emergency breaks</b> (free) and keep the chain.` : 'An emergency break cannot cover this much time.';
     const buy = l.canBuy ? (bought ? ' You already restored a chain today.' : A < price ? ` Restoring it costs ${price} points (you have ${A}).` : ` Or pay <b>${price} points</b> to restore it.`) : '';
-    choiceModal(l.canEm ? 'Was that an emergency break?' : 'Chain at risk', `<p style="line-height:1.55">You came back after more than 15 minutes, so your chain (Round ${l.k}) would reset. ${why}${buy}</p>`, btns);
+    choiceModal(l.canEm ? 'Was that an emergency break?' : 'Chain at risk', `<p style="line-height:1.55">You came back after more than ${l.lim || 15} minutes, so your chain (Round ${l.k}) would reset. ${why}${buy}</p>`, btns);
   }
   const chainOpen = () => { try { return localStorage.getItem('st-chain-open') !== '0'; } catch (e) { return true; } };
   function chainStats() {
@@ -4703,17 +4783,18 @@
   }
   function chainCardHtml(pts) {
     const r = roundNow(), t = data.timer, td = todayStr(), open = chainOpen(), st = chainStats();
-    const how = { late: 'chain ended', break: 'break', emergency: 'emergency break', skip: 'break skipped', routine: 'shower / meal', restored: 'chain restored', last: 'last round' };
+    const how = { late: 'chain ended', break: 'break', emergency: 'emergency break', skip: 'break skipped', routine: 'shower / meal', restored: 'chain restored', last: 'last round', done: 'hour done' };
     const rows = r.log.map((e) => e.t === 'round'
       ? `<div class="d">Round ${e.k} · ${short(e.min)}${e.pts ? ` · +${e.pts}` : ''}<small>${hhmm(e.st)}–${hhmm(e.en)} · ${how[e.how] || 'break'}</small></div>`
-      : `<div class="x">Chain ended · ${e.why === 'mid' ? `away ${e.gapMin} min in the middle of Round ${e.k}` : `back ${e.gapMin} min late (limit 15)`}<small>${hhmm(e.last)} · Round ${e.k} lost${e.restorable ? ' · you can restore it' : ''}</small></div>`).join('');
+      : `<div class="x">Chain ended · ${e.why === 'mid' ? `away ${e.gapMin} min in the middle of Round ${e.k}` : `back ${e.gapMin} min late (limit ${e.lim || 15})`}<small>${hhmm(e.last)} · Round ${e.k} lost${e.restorable ? ' · you can restore it' : ''}</small></div>`).join('');
     let sub;
     if (r.emActive) sub = r.lastEn ? `Emergency break · back by ${hhmm(r.lastEn + emMax(Math.max(0, r.emN - 1)) * 1000)}` : 'Emergency break';
-    else if (t && t.roundBreak) sub = r.lastEn ? `On break · back by ${hhmm(r.lastEn + ROUND_RET * 1000)}` : 'On break';
-    else if (t && isStudyTimer(t)) sub = r.done ? 'Studying · break due' : 'Studying now';
+    else if (t && t.roundBreak) sub = r.lastEn ? `On break · back by ${hhmm(r.lastEn + retWin(t, r) * 1000)}` : 'On break';
+    else if (t && isStudyTimer(t)) sub = r.bankOn ? `Studying now${r.bank ? ` · bank ${Math.floor(r.bank / 60)} min` : ''}` : r.done ? 'Studying · break due' : 'Studying now';
+    else if (r.bankOn && r.k >= 2 && r.lastEn) { const dl = r.lastEn + r.allow * 1000; sub = Date.now() < dl ? `Away · back by ${hhmm(dl)} to keep your chain` : 'Chain ended'; }
     else if (r.done && r.lastEn) { const dl = r.lastEn + ROUND_RET * 1000; sub = Date.now() < dl ? `Break due · back by ${hhmm(dl)} to keep your chain` : 'Chain ended'; }
     else sub = r.lastEn ? `Last study ended ${hhmm(r.lastEn)}` : 'Study 60 minutes to start your chain';
-    const nowRow = `<div class="n">Round ${r.k} · ${r.done ? 'hour done' : Math.floor(r.acc / 60) + '/60 min'}<small>${sub}</small></div>`;
+    const nowRow = `<div class="n">Round ${r.k} · ${r.done && !r.bankOn ? 'hour done' : Math.floor(r.acc / 60) + '/60 min'}<small>${sub}</small></div>`;
     const dots = Array.from({ length: ROUND_EM_N }, (_, i) => `<b class="${i < r.emN ? 'off' : ''}"></b>`).join('');
     const lastLog = r.log[r.log.length - 1], closedRow = lastLog && lastLog.t === 'round' && lastLog.how === 'last' ? lastLog : null, endRow = lastLog && lastLog.t === 'end' && lastLog.restorable ? lastLog : null; // only the chain that ended most recently can be restored; once you have studied again, an older loss is history
     let box = '';
@@ -4731,7 +4812,7 @@
     }
     const btns = [];
     if (t && (t.roundBreak || t.emergency)) btns.push('<button class="btn sm primary" data-action="back-study">Back to studying</button>');
-    if (t && isStudyTimer(t) && !r.done && r.acc >= ROUND_EARLY_FROM) btns.push('<button class="btn sm" data-action="break-now">☕ Break now</button>');
+    if (t && isStudyTimer(t) && (r.bankOn || (!r.done && r.acc >= ROUND_EARLY_FROM))) btns.push(`<button class="btn sm" data-action="break-now">☕ ${r.bankOn ? 'Take a break' : 'Break now'}</button>`);
     if (emergencyOk()) btns.push(`<button class="btn sm" data-action="emergency">🚿 ${emLabel()}</button>`);
     if (t && isStudyTimer(t) && lastRoundOk()) btns.push('<button class="btn sm" data-action="last-round">🏁 Last round</button>');
     const earned = r.events.reduce((n, e) => n + e.pts, 0);
@@ -4739,6 +4820,7 @@
       <div class="ch-h" data-action="chain-fold" role="button" tabindex="0"><span>Focus chain · Round ${r.k}</span><small>${earned ? `+${earned} today · ` : ''}${open ? '▾ hide' : '▸ show'}</small></div>
       ${open ? `<div class="ch-tl">${rows}${nowRow}</div>
       <div class="ch-stats"><div><b>${st.best}</b><span>best chain ever</span></div><div><b>${st.bestWk}</b><span>best this week</span></div><div><b>${st.avg.toFixed(1)}</b><span>avg rounds / day</span></div></div>
+      ${r.bankOn ? `<div class="ch-em"><span class="note">Break bank · each full hour adds 10 min</span><b>${Math.floor(r.bankLeft / 60)} min</b></div>` : ''}
       <div class="ch-em"><span class="note">Emergency breaks (30 min each)</span><span class="ch-dots">${dots}</span></div>
       ${box}${btns.length ? `<div class="ch-acts">${btns.join('')}</div>` : ''}` : `<div class="note" style="margin-top:6px">${sub}</div>`}
     </div>`;
@@ -4748,7 +4830,7 @@
     if (!r.parts.length) { toast('No study in this round yet'); return; }
     const rows = r.parts.map((p) => `<li>${hhmm(p.st)} · ${short(p.sec)}${p.eb ? ' · after an emergency break' : ''}</li>`).join('');
     choiceModal(`Round ${r.k}`, `<p style="line-height:1.55;margin-bottom:6px"><b>${short(r.acc)}</b> studied in this round.</p><ul style="padding-left:18px;line-height:1.6">${rows}</ul>
-      <p class="note" style="margin-top:8px">${r.lastEn ? `Last study ended ${hhmm(r.lastEn)}. ` : ''}Emergency breaks used in this chain: ${r.emN} of ${ROUND_EM_N}.</p>`, [{ label: 'Close', cls: 'primary' }]);
+      <p class="note" style="margin-top:8px">${r.lastEn ? `Last study ended ${hhmm(r.lastEn)}. ` : ''}${r.bankOn ? `Break bank: ${Math.floor(r.bankLeft / 60)} min. ` : ''}Emergency breaks used in this chain: ${r.emN} of ${ROUND_EM_N}.</p>`, [{ label: 'Close', cls: 'primary' }]);
   }
   const lastToday = () => { const t = todayStr(); return live(data.sessions).some((x) => x.date === t && x.lastRound && kindOf(x.type) === 'study') || !!(data.timer && data.timer.lastRound); };
   const lastRoundOk = () => { const r = roundNow(); return !r.closed && r.acc >= ROUND_SEC / 2 && !lastToday(); };
@@ -4792,26 +4874,80 @@
     const t = data.timer; if (!t || !(t.roundBreak || t.emergency)) return;
     t.skipBrk = true; backToStudy(); toast('Break skipped. Your round counts and the next one has started');
   }
-  function takeRoundBreak(active) {
+  function takeRoundBreak(opt) {
     if (data.timer) stopTimer(true, { quiet: true });
-    startTimer({ type: 'break', topic: active === true ? 'Active break' : 'Break', mode: 'countdown', minutes: 10, roundBreak: true, active: active === true });
+    if (opt && typeof opt === 'object') startTimer({ type: opt.type, topic: opt.topic, mode: 'countdown', minutes: opt.minutes, roundBreak: true }); // a break with an activity (meal, meditation, your own)
+    else startTimer({ type: 'break', topic: opt === true ? 'Active break' : 'Break', mode: 'countdown', minutes: 10, roundBreak: true, active: opt === true });
     render();
   }
+  // ---- break picker: after a round you choose what kind of break you are taking
+  const BK_ICONS = [[/medit|mindful|breath|pranayam|dhyan/i, '🧘'], [/meal|breakfast|lunch|dinner|food|snack/i, '🍽️'], [/shower|bath/i, '🚿'], [/nap|sleep/i, '😴'], [/walk|run|jog|stretch|exercise|workout|gym|yoga|sport/i, '🚶'], [/call|phone|family|friend|home/i, '📞'], [/tea|coffee|chai/i, '☕'], [/music|song/i, '🎧'], [/read|book/i, '📖'], [/pray|puja/i, '🙏']];
+  const bkIcon = (c) => c.brkIcon || (BK_ICONS.find(([re]) => re.test(c.name || '')) || [0, '🌿'])[1];
+  const bkEarn = (c) => !!(c.earn && c.earn.pts > 0);
+  const retWin = (t, rs) => { const base = rs && rs.bankOn ? rs.allow : ROUND_RET; return t && t.roundBreak && t.type !== 'break' && bkEarn(cat(t.type)) ? Math.max(ROUND_EM_MAX, base) : base; }; // how long after your last study you may be back: 15 min, or 35 for a break with a rewarded activity (meal, shower...)
+  const bkOn = (c) => c.kind === 'neutral' && (c.brk !== undefined ? !!c.brk : bkEarn(c) || isMeditation({ type: c.id, topic: '' }));
+  const bkLen = (c) => { // rewarded activities may run up to 30 minutes (the chain allows 35); the others stay within the 15 minute window
+    const dflt = /meal|breakfast|lunch|dinner|food/i.test(c.name || '') ? 20 : /shower|bath/i.test(c.name || '') ? 15 : 10;
+    return Math.min(bkEarn(c) ? 30 : 10, Math.max(5, c.brkMin || dflt, bkEarn(c) ? (c.earn.min || 0) : 0));
+  };
+  function breakActs() {
+    const v = ptv(), td = todayStr(), list = live(data.sessions).filter((x) => x.date === td);
+    const nab = list.filter((x) => x.active && x.seconds >= 480).length;
+    const acts = [
+      { id: 'brk', kind: 'plain', name: 'Break', icon: '☕', len: 10, pts: 0, note: 'Rest, drink some water, check your phone. Anything.' },
+      { id: 'act', kind: 'active', name: 'Active break', icon: '🚶', len: 10, pts: v.activeBrk > 0 && nab < v.activeMax ? v.activeBrk : 0, note: 'Stretch, walk or exercise. It counts toward your Move goal.' }];
+    live(data.categories).filter(bkOn).forEach((c) => {
+      const len = bkLen(c), med = isMeditation({ type: c.id, topic: '' });
+      let pts = 0, note = 'No reward. It keeps your chain and tells the app what you did.';
+      if (med) { const done = list.filter((x) => kindOf(x.type) !== 'study' && kindOf(x.type) !== 'sleep' && isMeditation(x)).reduce((n, x) => n + x.seconds, 0) / 60; pts += Math.round(Math.min(len, Math.max(0, v.meditateMax * 30 - done)) * v.meditate30 / 30); note = 'Paid by the minute of meditation.'; }
+      if (bkEarn(c)) { const have = list.filter((x) => x.type === c.id && x.seconds >= (c.earn.min || 0) * 60).length; if (have < (c.earn.max || 1) && len >= (c.earn.min || 0)) pts += c.earn.pts; note = `Earns +${c.earn.pts} when it lasts ${c.earn.min || 1}+ minutes${(c.earn.max || 1) > 1 ? ` (up to ${c.earn.max} a day)` : ''}. Up to 30 minutes keeps your chain.`; }
+      acts.push({ id: c.id, kind: 'cat', cat: c, name: c.name, icon: bkIcon(c), len, pts, note, long: bkEarn(c) });
+    });
+    return acts;
+  }
   function roundDialog(t, early) {
-    const r = ui.round = ui.round || { snooze: 0, untilStop: null }, rs = roundNow(), nx = roundPts(rs.k);
+    const r = ui.round = ui.round || { snooze: 0, untilStop: null }, rs = roundNow(), acts = breakActs();
     r.snooze = Date.now() + 600000;
     if (!early && data.settings.sound !== false) ting();
-    const go = (fn) => () => { if (early && data.timer && isStudyTimer(data.timer)) data.timer.earlyBrk = true; fn(); }; // 'break now' before the full hour: the minutes count as the round
-    const btns = [];
-    if (t) btns.push({ label: early ? 'Keep studying' : 'Keep going: finish this block first', fn: () => { r.untilStop = t.id; } });
-    btns.push({ label: 'Ask again in 10 min', fn: () => { r.snooze = Date.now() + 600000; } });
-    if (lastRoundOk()) btns.push({ label: 'This is my last round', fn: () => lastRoundModal(null) });
-    if (emergencyOk()) btns.push({ label: emLabel(), fn: emergencyModal });
-    btns.push({ label: 'Active break (10 min, +' + ptv().activeBrk + ')', fn: go(() => takeRoundBreak(true)) });
-    btns.push({ label: 'Start 10 min break', cls: 'primary', fn: go(() => takeRoundBreak(false)) });
-    choiceModal(early ? `Round ${rs.k}: take the break now?` : `${rs.k === 1 ? '1 hour' : 'Round ' + rs.k} of study done`, `
-      <p style="line-height:1.55;margin-bottom:8px">You have studied <b>${short(rs.acc)}</b> this round. ${early ? (rs.acc >= ROUND_EARLY ? 'Taking the break now <b>counts it as a full round</b>. ' : 'Taking the break now keeps your minutes if you are back within 15 minutes. ') : ''}Take a <b>10 minute break</b>?</p>
-      <p class="note">${rs.paid ? `This round is already paid${roundPts(rs.k) ? ` (+${roundPts(rs.k)})` : ''}. ` : ''}Come back within 15 minutes of the break to keep your chain${roundPts(rs.k + 1) ? ` and earn <b>+${roundPts(rs.k + 1)}</b> for round ${rs.k + 1}` : ''}.</p>`, btns);
+    let sel = 0;
+    const title = rs.bankOn ? 'Take a break' : early ? `Round ${rs.k}: take the break now?` : `${rs.k === 1 ? '1 hour' : 'Round ' + rs.k} of study done`;
+    const nx = roundPts(rs.k + 1);
+    const intro = rs.bankOn ? `Break bank: <b>${Math.floor(rs.bank / 60)} min</b>. Be back within <b>${Math.round(rs.allow / 60)} min</b> to keep your chain${rs.k < 2 ? ' (it starts once you finish Round 1)' : ''}. Pick how you want to recharge.` : `You have studied <b>${short(rs.acc)}</b> this round. ${early ? (rs.acc >= ROUND_EARLY ? 'Taking the break now <b>counts it as a full round</b>. ' : 'Taking the break now keeps your minutes if you are back within 15 minutes. ') : ''}${rs.paid ? `It is already paid${roundPts(rs.k) ? ` (+${roundPts(rs.k)})` : ''}. ` : ''}Pick how you want to recharge.`;
+    const start = () => {
+      const a = acts[sel]; closeModal();
+      if (early && !rs.bankOn && data.timer && isStudyTimer(data.timer)) data.timer.earlyBrk = true; // 'break now' before the full hour: the minutes count as the round
+      if (a.kind === 'plain') takeRoundBreak(false); else if (a.kind === 'active') takeRoundBreak(true); else takeRoundBreak({ type: a.cat.id, topic: a.cat.name, minutes: a.len });
+    };
+    const draw = () => {
+      const a = acts[sel], now = Date.now(), end = now + a.len * 60000, dl = (rs.lastEn || now) + (rs.bankOn ? (a.long ? Math.max(ROUND_EM_MAX, rs.allow) : rs.allow) : (a.long ? ROUND_EM_MAX : ROUND_RET)) * 1000;
+      const extra = [];
+      if (t && !early) extra.push(['keep', 'Keep going: finish this block first']);
+      if (t && early) extra.push(['keep', 'Keep studying']);
+      if (!early) extra.push(['ask', 'Ask again in 10 min']);
+      if (lastRoundOk()) extra.push(['last', 'This is my last round']);
+      if (emergencyOk()) extra.push(['em', emLabel(), 'em']);
+      $('#modal-root').innerHTML = `
+        <div class="overlay" data-action="modal-bg"><div class="modal bk" role="dialog" aria-label="${esc(title)}">
+          <h3>${esc(title)}</h3>
+          <p class="note bk-intro">${intro}</p>
+          <div class="bk-row">${acts.map((x, i) => `<button type="button" class="bk-c ${i === sel ? 'on' : ''}" data-bk="${i}" title="${esc(x.name)}" aria-label="${esc(x.name)}"><span>${esc(x.icon)}</span>${x.pts ? `<i>+${x.pts}</i>` : ''}</button>`).join('')}</div>
+          <div class="bk-det">
+            <h4>${esc(a.icon)} ${esc(a.name)}</h4>
+            <div class="bk-s">${esc(a.note)}</div>
+            <div class="bk-chips"><span>⏱ ${a.len} min</span><span>⭐ ${a.pts ? '+' + a.pts + ' points' : 'no reward'}</span><span>🔗 chain kept</span></div>
+            <div class="bk-tl"><div><i class="a"></i><b>${hhmm(now)}</b>break starts</div><u class="a"></u><div><i class="a"></i><b>${hhmm(end)}</b>break ends</div><u></u><div><i class="g"></i><b>${hhmm(dl)}</b>back by</div><u></u><div><i class="g"></i><b>${rs.bankOn ? (roundPts(rs.k) ? '+' + roundPts(rs.k) : '–') : (nx ? '+' + nx : '–')}</b>round ${rs.bankOn ? rs.k : rs.k + 1}</div></div>
+          </div>
+          <button type="button" class="btn primary bk-go" data-bkgo="1">Start ${esc(a.kind === 'plain' ? a.len + ' min break' : a.name.toLowerCase())}${a.kind === 'plain' ? '' : ' · ' + a.len + ' min'}</button>
+          <div class="bk-more">${extra.map(([k, l, c]) => `<button type="button" class="${c || ''}" data-bkx="${k}">${esc(l)}</button>`).join('')}</div>
+        </div></div>`;
+      $$('[data-bk]').forEach((el) => { el.onclick = () => { sel = +el.dataset.bk; draw(); }; });
+      $('[data-bkgo]').onclick = start;
+      $$('[data-bkx]').forEach((el) => { el.onclick = () => {
+        const k = el.dataset.bkx; closeModal();
+        if (k === 'keep') { if (!early) r.untilStop = t.id; } else if (k === 'ask') r.snooze = Date.now() + 600000; else if (k === 'last') lastRoundModal(null); else if (k === 'em') emergencyModal();
+      }; });
+    };
+    draw();
   }
   function nextStudyBlock() {
     const d = activePlanDate(), plan = resolvePlan(d), now = Date.now();
@@ -4827,7 +4963,7 @@
   }
   function backDialog() {
     const nb = nextStudyBlock();
-    const rs0 = roundNow(), dl0 = rs0.lastEn && rs0.acc >= ROUND_SEC ? rs0.lastEn + (data.timer && data.timer.emergency ? emMax(Math.max(0, rs0.emN - 1)) : ROUND_RET) * 1000 : 0;
+    const rs0 = roundNow(), dl0 = rs0.lastEn && (rs0.bankOn ? rs0.k >= 2 : rs0.acc >= ROUND_SEC) ? rs0.lastEn + (data.timer && data.timer.emergency ? emMax(Math.max(0, rs0.emN - 1)) : retWin(data.timer, rs0)) * 1000 : 0;
     choiceModal('Break over', `<p style="line-height:1.55">Back to studying to keep your round chain going?${dl0 ? `<br><b>Back by ${hhmm(dl0)}</b> to keep your chain.` : ''}${nb.b ? `<br><span class="note">Next: ${esc(nb.b.topic)} (${nb.b.start}–${nb.b.end})</span>` : ''}</p>`,
       [{ label: 'Not yet' }, { label: 'Back to studying', cls: 'primary', fn: backToStudy }]);
   }
@@ -4835,13 +4971,19 @@
     if ($('#modal-root').innerHTML) return;
     const r = ui.round = ui.round || { snooze: 0, untilStop: null };
     if (isStudyTimer(t) && t.startedAt) {
+      const rn = roundNow();
+      if (rn.bankOn) { // v84: no stop at the hour. The round pays at once and the break is banked
+        if (r.seenN === undefined) r.seenN = rn.doneN;
+        if (rn.doneN > r.seenN) { const k0 = rn.k - 1, p = roundPts(k0); r.seenN = rn.doneN; if (data.settings.sound !== false) ting(); toast(`Round ${k0} done${p ? ` · +${p}` : ''} · ${BANK_PER / 60} min break banked`); }
+        return;
+      }
       if (Date.now() < r.snooze || r.untilStop === t.id) return;
-      if (roundNow().acc >= ROUND_SEC) roundDialog(t);
+      if (rn.acc >= ROUND_SEC) roundDialog(t);
     } else if ((t.emergency || t.roundBreak) && t.startedAt && !t.warned3) {
-      const rs = roundNow(), dl = rs.lastEn ? rs.lastEn + (t.emergency ? emMax(Math.max(0, rs.emN - 1)) : ROUND_RET) * 1000 : 0;
-      if (dl && rs.acc >= ROUND_SEC && Date.now() >= dl - 180000 && Date.now() < dl) { t.warned3 = true; persist(true); if (data.settings.sound !== false) ting(); toast('About 3 minutes left to keep your chain'); }
-      if ((t.emergency || (t.roundBreak && kindOf(t.type) === 'break')) && t.mode === 'countdown' && el >= t.targetSec && !t.backAsked) { t.backAsked = true; persist(true); if (data.settings.sound !== false) ting(); backDialog(); }
-    } else if ((t.emergency || (t.roundBreak && kindOf(t.type) === 'break')) && t.mode === 'countdown' && t.startedAt && el >= t.targetSec && !t.backAsked) {
+      const rs = roundNow(), dl = rs.lastEn ? rs.lastEn + (t.emergency ? emMax(Math.max(0, rs.emN - 1)) : retWin(t, rs)) * 1000 : 0;
+      if (dl && (rs.bankOn ? rs.k >= 2 : rs.acc >= ROUND_SEC) && Date.now() >= dl - 180000 && Date.now() < dl) { t.warned3 = true; persist(true); if (data.settings.sound !== false) ting(); toast('About 3 minutes left to keep your chain'); }
+      if ((t.emergency || t.roundBreak) && t.mode === 'countdown' && el >= t.targetSec && !t.backAsked) { t.backAsked = true; persist(true); if (data.settings.sound !== false) ting(); backDialog(); }
+    } else if ((t.emergency || t.roundBreak) && t.mode === 'countdown' && t.startedAt && el >= t.targetSec && !t.backAsked) {
       t.backAsked = true; persist(true); if (data.settings.sound !== false) ting(); backDialog();
     }
   }
@@ -5322,7 +5464,7 @@
       choiceModal('Restore your chain?', `<p style="line-height:1.55">Pay <b>${price} points</b> to keep your chain going (after a late return, or after you closed it with Last round). You will be on <b>Round ${k + 1}</b>. You can do this once a day.</p>`, [{ label: 'Cancel' }, { label: `Pay ${price} points`, cls: 'primary', fn: () => restoreChain(after, k, gapMin) }]);
     },
     'break-now': () => {
-      const t = data.timer, r = roundNow(); if (!t || !isStudyTimer(t) || r.done || r.acc < ROUND_EARLY_FROM) return;
+      const t = data.timer, r = roundNow(); if (!t || !isStudyTimer(t) || (!r.bankOn && (r.done || r.acc < ROUND_EARLY_FROM))) return;
       roundDialog(t, true);
     },
     'need-longer': () => {
