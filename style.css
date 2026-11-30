@@ -435,8 +435,6 @@ input[type=color] { width: 100%; height: 42px; padding: 3px; border: 1px solid v
 
 /* ---------- important topics note ---------- */
 .card.imp, .card.ms { padding: 0; overflow: hidden; }
-.imp-bar { height: 22px; background: var(--blue-soft); border-bottom: 1px solid #dbeafe; display: flex; align-items: center; padding: 0 14px; }
-.imp-bar span { width: 34px; height: 4px; border-radius: 2px; background: #bfdbfe; }
 .imp-title { display: block; width: calc(100% - 36px); margin: 12px 18px 6px; padding: 4px 0; border: 0; border-radius: 0; background: transparent; font: inherit; font-size: 17px; font-weight: 700; color: var(--ink); text-decoration: underline; text-decoration-color: #93c5fd; text-decoration-thickness: 2px; text-underline-offset: 6px; box-shadow: none; }
 .imp-title:focus { outline: none; background: #f8fafc; }
 .imp-list { list-style: none; margin: 0 14px 4px; padding: 0; }
@@ -1205,3 +1203,18 @@ html:has(body.focus-lock), body.focus-lock, body.focus-lock #main { overflow: hi
 .bk-more button { border: 0; background: #f1f5f9; color: var(--blue); font-weight: 700; font-size: 12.5px; padding: 7px 11px; border-radius: 99px; cursor: pointer; }
 .bk-more button.em { background: #fef3c7; color: #b45309; }
 @media (max-width: 760px) { .bk-c { width: 52px; height: 52px; font-size: 23px; } .bk-c.on { width: 62px; height: 62px; } .bk-tl u { flex-basis: 14px; } }
+
+/* v85 */
+.imp-wrap { flex: 1; min-width: 0; }
+.imp-wrap .imp-item { display: block; width: 100%; }
+.imp-item.hist { display: flex; align-items: center; gap: 7px; padding: 7px 4px; font-size: 14.5px; }
+.imp-item.hist .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.imp-meta { display: block; padding: 0 4px 5px; font-size: 11.5px; color: var(--muted); }
+.imp-list li.done .imp-meta { opacity: .7; }
+.imp-search { margin: 2px 18px 8px; }
+.imp-search input { width: 100%; }
+.ib-lens { display: flex; flex-wrap: wrap; gap: 6px; }
+@media (max-width: 760px) { .imp-item { flex-basis: auto; } .imp-wrap { flex-basis: 60%; } }
+.imp-list li.hist-li { flex-wrap: wrap; row-gap: 0; padding-bottom: 6px; }
+.hist-li .imp-wrap { flex-basis: 100%; }
+.hist-li .ib-add { margin-left: 4px; }

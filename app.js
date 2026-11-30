@@ -274,7 +274,7 @@
     tt: { date: null, view: (() => { try { return localStorage.getItem('st-tt-view') === 'list' ? 'list' : 'timeline'; } catch (e) { return 'timeline'; } })(), scope: 'onward', scrollNow: false, sugg: null },
     jr: { q: '', month: 'all', tab: 'entries' }, jrUnlocked: false, jrFails: 0, jrUntil: 0, shop: { cat: 'all', sort: 'ready', more: false },
     donut: { mode: 'type', sel: null },
-    imp: { text: false },
+    imp: { text: false, q: '', res: [] },
     lib: { org: false, sel: [] },
     ms: { open: (() => { try { return localStorage.getItem('st-ms-open') !== '0'; } catch (e) { return true; } })(), all: false },
     ib: { open: (() => { try { return localStorage.getItem('st-ib-open') !== '0'; } catch (e) { return true; } })() },
@@ -1491,7 +1491,7 @@
           <div class="meta">${esc(cat(t.type).name)} · ${short(topicTotal(t.name))} logged in total${t.noSuggest ? ' · <span class="nosug">never suggested</span> <button class="linkbtn" data-action="topic-allow" data-id="' + t.id + '">Allow again</button>' : ''}</div></div>
 
         ${subs.length && !org ? `<select class="subj-sel" data-change="topic-subject" data-id="${t.id}" aria-label="Subject">${opts(subIds.has(t.subjectId) ? t.subjectId : '')}</select>` : ''}
-        ${org ? '' : `<button class="btn sm" data-action="topic-edit" data-id="${t.id}">Edit</button>
+        ${org ? '' : `<button class="btn sm primary" data-action="topic-tl" data-id="${t.id}" title="Add to the timetable">+ Timeline</button><button class="btn sm" data-action="topic-edit" data-id="${t.id}">Edit</button>
         <button class="btn sm danger" data-action="topic-del" data-id="${t.id}">Delete</button>`}
       </div>`;
     // versions of one topic are shown under one line (closed by default); in "Organise" everything is flat
@@ -2389,8 +2389,9 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 84, APP_DATE = '29 Nov 2026';
+  const APP_VERSION = 85, APP_DATE = '30 Nov 2026';
   const CHANGELOG = [
+    [85, '30 Nov', 'Main topics: search box (also finds topics from your history, with + Timeline and + Main), a last-studied and total-time line under each topic, and a picker for day, length and start time. Topics page: a + Timeline button on every topic. The empty pale bars on the Main topics and Missed topics cards are gone.'],
     [84, '29 Nov', 'Break bank: studying past an hour now just flows into the next round with no forced break. Each finished hour pays its reward at once and banks 10 minutes of break time (max 60). Take it any time with Take a break, in one go or in pieces. You keep the chain if you are back within your bank + 5 minutes (never less than 15). Emergency breaks, restore and Last round work as before. Applies from 29 Nov; earlier days keep the old rules.'],
     [83, '27 Nov', 'Break picker: when a round ends (or you tap Take the break now) you choose what the break is: plain break, active break, or an activity such as meal, shower, meditation or your own (tick Offer as a break option on a category, with its own length and icon). The card shows the reward, when the break ends, and when you must be back to keep your chain.'],
     [82, '27 Nov', 'Early bedtime bonus: +15 when the sleep you log starts before 12:30 am (and lasts 5+ hours). No penalty for later. The points, the cutoff time and the minimum sleep are in Points settings.'],
@@ -2840,8 +2841,31 @@
     if (s === null) { if (!quiet) toast('No room left on this day'); return null; }
     const blk = { id: uid(), start: fromMin(anchorMin() + s), end: fromMin(anchorMin() + s + dur), topic: spec.topic, type: spec.type || 'study', priority: spec.priority || 'medium', note: '' };
     savePlan(date, (next) => { next.blocks.push(blk); });
-    if (!quiet) toast(`Added ${spec.topic}, ${blk.start}–${blk.end}`, () => savePlan(date, (next) => { next.blocks = next.blocks.filter((x) => x.id !== blk.id); }));
+    if (!quiet) toast(`Added ${spec.topic}${date !== todayStr() ? ' on ' + fmtShort(date) : ''}, ${blk.start}–${blk.end}`, () => savePlan(date, (next) => { next.blocks = next.blocks.filter((x) => x.id !== blk.id); }));
     return blk;
+  }
+  // what you have actually studied, per topic (for the search and the "last studied" line)
+  function topicIndex() {
+    const m = new Map();
+    live(data.sessions).forEach((x) => { if (kindOf(x.type) !== 'study' || !x.topic) return; const k = x.topic.trim().toLowerCase(), e = m.get(k) || { name: x.topic.trim(), type: x.type, sec: 0, last: '', n: 0 }; e.sec += x.seconds; e.n++; if (x.date >= e.last) { e.last = x.date; e.type = x.type; } m.set(k, e); });
+    live(data.topics).forEach((t) => { const k = t.name.trim().toLowerCase(); if (!m.has(k)) m.set(k, { name: t.name, type: t.type, sec: 0, last: '', n: 0 }); });
+    return m;
+  }
+  const agoText = (d) => { if (!d) return 'not studied yet'; const n = Math.round((parseYmd(todayStr()) - parseYmd(d)) / 864e5); return n <= 0 ? 'last studied today' : n === 1 ? 'last studied yesterday' : n < 14 ? `last studied ${n} days ago` : `last studied ${Math.round(n / 7)} weeks ago`; };
+  const topicMeta = (e) => e ? `${agoText(e.last)}${e.sec ? ' · ' + short(e.sec) + ' total' : ''}` : 'not studied yet';
+  // one dialog for "add to the timeline": day, length and an optional start time
+  function addDialog(spec) {
+    const d0 = ttDate(), len = defaultBlockMin();
+    openModal(`Add "${spec.topic}" to the timeline`, `
+      <div class="field"><label>Day</label><input type="date" id="ib-day" value="${d0}"></div>
+      <div class="field"><label>Length</label><div class="ib-lens">${[30, 45, 60, 90, 120].map((m) => `<button type="button" class="ib-chip" data-action="ib-len" data-m="${m}">${fmtDur(m)}</button>`).join('')}</div></div>
+      <div class="row"><div class="field grow"><label>Minutes</label><input type="number" id="ib-min" min="5" max="480" step="5" value="${len}"></div>
+      <div class="field grow"><label>Start time (optional)</label><input type="time" id="ib-start"></div></div>
+      <p class="note">Leave the time empty to use the first free slot of that day.</p>`, () => {
+      const m = parseInt($('#ib-min').value, 10); if (!(m >= 5)) { toast('Enter at least 5 minutes'); return false; }
+      const day = $('#ib-day').value || d0, t = $('#ib-start').value;
+      addBlock(day, { topic: spec.topic, type: spec.type, priority: spec.priority || 'medium', minutes: m, pref: t ? offMin(t) : undefined });
+    }, 'Add');
   }
   function recentBlocks(date) {
     const map = new Map(), onDay = resolvePlan(date).blocks;
@@ -2859,28 +2883,35 @@
     const studied = (t) => live(data.sessions).some((s) => s.date === date && kindOf(s.type) === 'study' && s.topic.toLowerCase() === t.toLowerCase());
     const todo = items.filter((i) => !i.done && !plannedOf(i.text) && !studied(i.text));
     const recent = recentBlocks(date);
+    const idx = topicIndex(), q = (ui.imp.q || '').trim().toLowerCase();
     const row = (i) => {
       const pb = plannedOf(i.text), sd = studied(i.text);
       return `<li class="${i.done || sd ? 'done' : ''}">
         <input type="checkbox" data-change="imp-done" data-id="${i.id}" ${i.done ? 'checked' : ''} aria-label="Covered">
-        <input class="imp-item" data-bind="imp-item" data-id="${i.id}" value="${esc(i.text)}" aria-label="Topic">
+        <div class="imp-wrap"><input class="imp-item" data-bind="imp-item" data-id="${i.id}" value="${esc(i.text)}" aria-label="Topic"><small class="imp-meta">${esc(topicMeta(idx.get(i.text.trim().toLowerCase())))}</small></div>
         ${sd ? '<span class="ib-state ok">Studied</span>' : ''}
         ${pb ? `<span class="ib-state">${pb.start}–${pb.end}</span>`
           : `<span class="ib-add"><button class="btn sm primary" data-action="ib-add" data-id="${i.id}" title="Add to the timeline">+ Timeline</button><button class="btn sm" data-action="ib-more" data-id="${i.id}" aria-label="Choose length and time">▾</button></span>`}
         <button class="imp-x" data-action="imp-del" data-id="${i.id}" aria-label="Remove topic">×</button>
       </li>`;
     };
+    const shownItems = q ? items.filter((i) => i.text.toLowerCase().includes(q)) : items;
+    const have = new Set(items.map((i) => i.text.trim().toLowerCase()));
+    const hist = q ? [...idx.values()].filter((e) => e.name.toLowerCase().includes(q) && !have.has(e.name.trim().toLowerCase())).sort((a, b) => (b.last > a.last ? 1 : b.last < a.last ? -1 : b.sec - a.sec)).slice(0, 8) : [];
+    ui.imp.res = hist;
     const body = ui.imp.text
       ? `<textarea id="imp-text" rows="10" placeholder="One topic per line">${esc(items.map((i) => i.text).join('\n'))}</textarea>
          <div class="imp-add"><button class="btn sm primary" data-action="imp-text-done">Save list</button><button class="btn sm" data-action="imp-text-cancel">Cancel</button></div>`
       : `${items.length ? `<div class="ib-bar"><button class="btn sm primary" data-action="ib-add-all" ${todo.length ? '' : 'disabled'}>Add ${todo.length || 'all'} to ${fmtShort(date)}</button><span class="note">one after another, in free slots</span></div>` : ''}
-         <ul class="imp-list">${items.map(row).join('')}</ul>
+         <div class="imp-search"><input id="imp-q" type="text" data-bind="imp-q" placeholder="Search your topics…" value="${esc(ui.imp.q || '')}" autocomplete="off"></div>
+         <ul class="imp-list">${shownItems.map(row).join('')}</ul>
+         ${q && !shownItems.length ? '<p class="note imp-empty">No main topic matches.</p>' : ''}
+         ${hist.length ? `<div class="ib-recent"><div class="lbl">From your history <span class="note">topics you have studied</span></div><ul class="imp-list">${hist.map((e, k) => `<li class="hist-li"><div class="imp-wrap"><span class="imp-item hist"><span class="dot" style="background:${cat(e.type).color}"></span>${esc(e.name)}</span><small class="imp-meta">${esc(topicMeta(e))}</small></div><span class="ib-add"><button class="btn sm primary" data-action="ib-hist" data-i="${k}" title="Add to the timeline">+ Timeline</button><button class="btn sm" data-action="ib-hist-more" data-i="${k}" aria-label="Choose day, length and time">▾</button><button class="btn sm" data-action="ib-hist-main" data-i="${k}" title="Keep in Main topics">+ Main</button></span></li>`).join('')}</ul></div>` : ''}
          ${items.length ? '' : '<p class="note imp-empty">Keep the topics you must not forget here, then add each to the timeline with one tap.</p>'}
          <div class="imp-add"><input id="imp-new" type="text" placeholder="Add a topic…" autocomplete="off"><button class="btn sm primary" data-action="imp-add">Add</button></div>
          ${recent.length ? `<div class="ib-recent"><div class="lbl">Recent blocks <span class="note">tap to add to this day</span></div><div class="ib-chips">${recent.map((e, k) => `<button class="ib-chip" data-action="ib-recent" data-i="${k}" title="${e.start}"><span class="dot" style="background:${cat(e.type).color}"></span>${esc(e.topic)} <small>${fmtDur(e.minutes)}</small></button>`).join('')}</div></div>` : ''}
          <div class="imp-foot"><button class="linkbtn" data-action="imp-text">Edit as text / paste a list</button>${items.some((i) => i.done) ? '<button class="linkbtn" data-action="imp-clear">Remove ticked</button>' : ''}</div>`;
     return `<div class="card imp">
-      <div class="imp-bar"><span></span></div>
       <div class="ib-head"><input class="imp-title" data-bind="imp-title" value="${esc(data.important.title)}" aria-label="Note title"><button class="btn sm" data-action="ib-toggle">${open ? 'Hide' : 'Show'}</button></div>
       ${open ? body : `<p class="note ib-sum">${items.length} ${items.length === 1 ? 'topic' : 'topics'} · ${todo.length} to plan${recent.length ? ` · ${recent.length} recent blocks` : ''}</p>`}
     </div>`;
@@ -2915,7 +2946,6 @@
       <span class="ib-add"><button class="btn sm primary" data-action="ms-add" data-k="${esc(m.key)}">+ Timeline</button><button class="imp-x" data-action="ms-hide" data-k="${esc(m.key)}" aria-label="Remove from list" title="Remove from list">×</button></span>
     </li>`;
     return `<div class="card ms">
-      <div class="imp-bar"><span></span></div>
       <div class="ib-head"><h2 class="ms-title">Missed topics${list.length ? ` <span class="ms-n">${list.length}</span>` : ''}</h2><button class="btn sm" data-action="ms-toggle">${open ? 'Hide' : 'Show'}</button></div>
       ${!open ? `<p class="note ib-sum">${list.length ? `${list.length} missed ${list.length === 1 ? 'block' : 'blocks'}` : 'Nothing missed'}</p>`
         : list.length ? `<ul class="ms-list">${shown.map(row).join('')}</ul>
@@ -5374,17 +5404,12 @@
     },
     'ib-toggle': () => { ui.ib.open = !ui.ib.open; try { localStorage.setItem('st-ib-open', ui.ib.open ? '1' : '0'); } catch (e) { /* ignore */ } render(); },
     'ib-add': (el) => { const it = data.important.items.find((x) => x.id === el.dataset.id); if (it) addBlock(ttDate(), { topic: it.text, priority: it.prio || 'medium' }); },
-    'ib-more': (el) => {
-      const it = data.important.items.find((x) => x.id === el.dataset.id); if (!it) return;
-      openModal(`Add "${it.text}" to the timeline`, `
-        <div class="row"><div class="field grow"><label>Length (minutes)</label><input type="number" id="ib-min" min="5" max="480" step="5" value="${defaultBlockMin()}"></div>
-        <div class="field grow"><label>Start time (optional)</label><input type="time" id="ib-start"></div></div>
-        <p class="note">Leave the time empty to use the first free slot.</p>`, () => {
-        const m = parseInt($('#ib-min').value, 10); if (!(m >= 5)) { toast('Enter at least 5 minutes'); return false; }
-        const t = $('#ib-start').value;
-        addBlock(ttDate(), { topic: it.text, priority: it.prio || 'medium', minutes: m, pref: t ? offMin(t) : undefined });
-      }, 'Add');
-    },
+    'ib-more': (el) => { const it = data.important.items.find((x) => x.id === el.dataset.id); if (it) addDialog({ topic: it.text, priority: it.prio || 'medium', type: (topicIndex().get(it.text.trim().toLowerCase()) || {}).type }); },
+    'ib-len': (el) => { const m = $('#ib-min'); if (m) m.value = el.dataset.m; },
+    'ib-hist': (el) => { const e = ui.imp.res[+el.dataset.i]; if (e) addBlock(ttDate(), { topic: e.name, type: e.type }); },
+    'ib-hist-more': (el) => { const e = ui.imp.res[+el.dataset.i]; if (e) addDialog({ topic: e.name, type: e.type }); },
+    'ib-hist-main': (el) => { const e = ui.imp.res[+el.dataset.i]; if (!e) return; data.important.items.push(touch({ id: uid(), text: e.name, done: false, order: Math.max(0, ...data.important.items.map((i) => i.order || 0)) + 1 })); persist(true); render(); toast(`${e.name} is now in Main topics`); },
+    'topic-tl': (el) => { const t = data.topics.find((x) => x.id === el.dataset.id); if (t) addBlock(ttDate(), { topic: t.name, type: t.type }); },
     'ib-add-all': () => {
       const date = ttDate(), plan = resolvePlan(date), added = [];
       impItems().forEach((i) => {
@@ -5639,6 +5664,7 @@
     },
     'f-minutes': (el) => { ui.form.minutes = parseInt(el.value, 10) || 0; const s = $('#st-start-t'); if (s) s.textContent = startLabel(); },
     'imp-title': (el) => { data.important.title = el.value; data.important.titleAt = Date.now(); persist(); },
+    'imp-q': (el) => { ui.imp.q = el.value; const pos = el.selectionStart; render(); const n = $('#imp-q'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) { /* ignore */ } } },
     'imp-item': (el) => { const it = data.important.items.find((x) => x.id === el.dataset.id); if (it) { it.text = el.value; touch(it); persist(); } },
     'run-comment': (el) => { if (data.timer) { data.timer.comment = el.value; data.timerUpdatedAt = Date.now(); persist(); } },
     'jr-pin': async (el) => {
