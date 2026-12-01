@@ -786,7 +786,7 @@
       const bar = $('#tbar');
       if (bar) bar.style.width = (t.mode === 'countdown' ? Math.min(100, el / t.targetSec * 100) : t.planSec > 0 ? Math.min(100, el / t.planSec * 100) : 0) + '%';
     }
-    { const rb = $('#rnd'); if (rb) rb.textContent = rndText(); }
+    { const rb = $('#rnd'); if (rb) rb.textContent = rndText(); const cl = $('#ch-live'); if (cl) cl.innerHTML = chainLiveHtml(); }
     roundWatch(t, el);
     setFav(!t.startedAt);
     document.title = paused ? `🔴 ${pmm(ps)} PAUSED · ${t.topic || defaultLabel(t.type)}` : `${hms(shown)} · ${t.topic || defaultLabel(t.type)}`;
@@ -2389,8 +2389,13 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 85, APP_DATE = '30 Nov 2026';
+  const APP_VERSION = 90, APP_DATE = '30 Nov 2026';
   const CHANGELOG = [
+    [90, '1 Dec', 'Focus chain card: a progress bar for the current round (minutes left and the time it will finish), the next three rounds with what they pay, a break-bank bar (x / 60 min), a live "back by hh:mm, N min left" countdown while you are on a break, a label on the emergency dots (left of 3), and a one-line summary when the card is collapsed.'],
+    [89, '1 Dec', 'Break bank: while a break of 8+ minutes is running, the bank shown now already counts the whole break (it used to show 2 minutes more than you would have after coming back).'],
+    [88, '1 Dec', 'The back-by time during an emergency break now matches what the chain really allows (50 minutes per emergency break, so two in a row allow 100), instead of showing an earlier time.'],
+    [87, '30 Nov', 'Break bank fixes: a logged shower or meal no longer takes time out of your bank (it has its own allowance), two emergency breaks in a row now both keep the chain (and the back-by time grows with them), and the chain card shows the real start and end of each round.'],
+    [86, '30 Nov', 'Focus rounds can no longer count the same minutes twice: a session that overlaps an earlier one (or a copy of the running timer saved from another device) only counts for the part that is new.'],
     [85, '30 Nov', 'Main topics: search box (also finds topics from your history, with + Timeline and + Main), a last-studied and total-time line under each topic, and a picker for day, length and start time. Topics page: a + Timeline button on every topic. The empty pale bars on the Main topics and Missed topics cards are gone.'],
     [84, '29 Nov', 'Break bank: studying past an hour now just flows into the next round with no forced break. Each finished hour pays its reward at once and banks 10 minutes of break time (max 60). Take it any time with Take a break, in one go or in pieces. You keep the chain if you are back within your bank + 5 minutes (never less than 15). Emergency breaks, restore and Last round work as before. Applies from 29 Nov; earlier days keep the old rules.'],
     [83, '27 Nov', 'Break picker: when a round ends (or you tap Take the break now) you choose what the break is: plain break, active break, or an activity such as meal, shower, meditation or your own (tick Offer as a break option on a category, with its own length and icon). The card shows the reward, when the break ends, and when you must be back to keep your chain.'],
@@ -4711,13 +4716,20 @@
     const it = sessList.filter((s) => kindOf(s.type) === 'study' && s.seconds >= 60).map((s) => ({ st: s.start, sec: s.seconds, en: s.start + (s.seconds + (s.pausedSec || 0)) * 1000, last: !!s.lastRound, eb: !!s.emBefore }));
     if (tmLive && kindOf(tmLive.type) === 'study') it.push({ st: tmLive.startWall, sec: Math.round(elapsedMs(tmLive) / 1000), en: Date.now(), last: !!tmLive.lastRound, eb: !!tmLive.emBefore });
     it.sort((a, b) => a.st - b.st);
+    // the same minutes can never count twice: a session (or a copy of the running timer) that overlaps an earlier one only counts for the part after it
+    for (let i = 1, end = it.length ? it[0].en : 0; i < it.length; i++) {
+      const x = it[i], ov = Math.max(0, Math.round((end - x.st) / 1000));
+      if (ov > 0) { x.sec = Math.max(0, x.sec - ov); x.st = Math.min(x.en, end); }
+      end = Math.max(end, x.en);
+    }
+    for (let i = it.length - 1; i >= 0; i--) if (it[i].sec < 30) it.splice(i, 1);
     const ems = sessList.filter((s) => s.emergency).map((s) => s.start);
     if (tmLive && tmLive.emergency) ems.push(tmLive.startWall);
     const rcat = new Set(live(data.categories).filter((c) => c.earn && c.earn.pts > 0 && c.kind === 'neutral').map((c) => c.id));
     const rts = sessList.filter((s) => rcat.has(s.type) && !s.emergency && s.seconds >= 60).map((s) => s.start);
     const crs = live(data.redemptions).filter((r) => r.chainRestore).map((r) => r.after), cbAt = (l) => crs.some((c) => Math.abs(c - l) <= 120000);
     let parts = [], k = 1, acc = 0, last = null, closed = null, emN = 0, maxK = 1, doneN = 0, bank = 0, rstart = null; const events = [], log = [];
-    const rowRound = (how, pts) => log.push({ t: 'round', k, st: rstart !== null ? rstart : last, en: last, min: acc, how, pts: pts === undefined ? roundPts(k) : pts });
+    const rowRound = (how, pts, en) => log.push({ t: 'round', k, st: rstart !== null ? rstart : last, en: en === undefined ? last : en, min: acc, how, pts: pts === undefined ? roundPts(k) : pts });
     const reset = () => { k = 1; acc = 0; bank = 0; emN = 0; parts = []; rstart = null; };
     it.forEach((x) => {
       closed = null;
@@ -4725,11 +4737,13 @@
         const gap = (x.st - last) / 1000, inGap = (t0) => t0 >= last - 120000 && t0 < x.st;
         if (gap >= ROUND_BRK) {
           const allow = allowSec(bank);
-          const em = emN < ROUND_EM_N && ((gap <= emGap(emN) && ems.some(inGap)) || (gap <= emMax(emN) && x.eb));
-          const rt = !em && gap <= ROUND_EM_MAX && rts.some(inGap);
+          const nIn = ems.filter(inGap).length, nEm = Math.min(Math.max(nIn, x.eb ? 1 : 0), ROUND_EM_N - emN); // emergency breaks taken in this gap (two in a row count as two)
+          const em = nEm >= 1 && gap <= (nIn ? nEm * emGap(emN) : emMax(emN));
+          const rt = !em && gap <= ROUND_EM_MAX && rts.some(inGap); // a logged shower or meal: its own allowance, the bank is not touched
           const cb = !em && !rt && k >= 2 && gap <= CHAIN_WIN && cbAt(last);
-          if (em) emN++;
-          else if (gap <= allow || rt || cb) bank = Math.max(0, bank - gap);
+          if (em) emN += nEm;
+          else if (rt) { /* free */ }
+          else if (gap <= allow || cb) bank = Math.max(0, bank - gap);
           else { if (k >= 2) { log.push({ t: 'end', k: k - 1, why: 'late', last, at: x.st, gapMin: Math.round(gap / 60), lim: Math.round(allow / 60), restorable: gap <= CHAIN_WIN }); } reset(); }
         }
       }
@@ -4737,24 +4751,27 @@
       if (rstart === null) rstart = x.st;
       last = last === null ? x.en : Math.max(last, x.en); parts.push({ st: x.st, sec: x.sec, eb: x.eb });
       let left = x.sec; // minutes flow into the current round and spill into the next one
+      const scale = x.sec > 0 ? (x.en - x.st) / (x.sec * 1000) : 1;
       while (acc + left >= ROUND_SEC) {
         left -= ROUND_SEC - acc; acc = ROUND_SEC; const p = roundPts(k); if (p) events.push({ k, pts: p });
-        rowRound('done'); doneN++; bank = Math.min(BANK_MAX, bank + BANK_PER); k++; acc = 0; parts = []; rstart = null; maxK = Math.max(maxK, k);
+        const endMs = Math.min(x.en, Math.round(x.st + (x.sec - left) * 1000 * scale));
+        rowRound('done', undefined, endMs); doneN++; bank = Math.min(BANK_MAX, bank + BANK_PER); k++; acc = 0; parts = []; rstart = endMs; maxK = Math.max(maxK, k);
       }
-      acc += left; if (rstart === null && acc > 0) rstart = x.st;
+      acc += left;
       if (x.last && acc >= ROUND_SEC / 2) { // last round: at least half an hour of it, topic finished. Pays in proportion to the time
         const p = Math.round(roundPts(k) * Math.min(1, acc / ROUND_SEC)); if (p) events.push({ k, pts: p, last: true });
         if (cbAt(last)) { rowRound('last', p); k++; acc = 0; parts = []; rstart = null; bank = Math.min(BANK_MAX, bank + BANK_PER); }
         else { closed = { k, pts: p, sec: acc }; rowRound('last', p); reset(); }
       }
     });
-    let late = null, bankLeft = bank;
+    let late = null, bankLeft = bank, emSec = 0;
     if (last !== null && !(tmLive && kindOf(tmLive.type) === 'study')) {
       const away = (Date.now() - last) / 1000, allowNow = allowSec(bank);
       const rtNow = away <= ROUND_EM_MAX && rts.some((t0) => t0 >= last - 120000), cbNow = k >= 2 && away <= CHAIN_WIN && cbAt(last), emRun = emNowTest(ems, last);
       const canEm = emN < ROUND_EM_N && away <= emMax(emN);
-      bankLeft = Math.max(0, bank - Math.max(0, away - ROUND_BRK));
-      if (emN < ROUND_EM_N && away <= emGap(emN) && emRun) emN++;
+      bankLeft = rtNow || ems.some((t0) => t0 >= last - 120000) || away < ROUND_BRK ? bank : Math.max(0, bank - away); // same as when you come back: a break of 8+ minutes comes out of the bank in full // a shower, meal or emergency break does not use the bank
+      const nRun = Math.min(ems.filter((t0) => t0 >= last - 120000).length, ROUND_EM_N - emN);
+      if (nRun >= 1 && emRun && away <= nRun * emGap(emN)) { emSec = nRun * emGap(emN); emN += nRun; }
       else if (away >= ROUND_BRK && away > allowNow && !rtNow && !cbNow) {
         if (k >= 2) {
           log.push({ t: 'end', k: k - 1, why: 'late', last, at: Date.now(), gapMin: Math.round(away / 60), lim: Math.round(allowNow / 60), restorable: true, now: true });
@@ -4763,7 +4780,7 @@
         reset(); bankLeft = 0;
       }
     }
-    return { k, acc, events, parts, log, maxK, doneN, paid: false, lastEn: last, late, done: false, closed, emUsed: emN >= ROUND_EM_N, emN, emActive: !!(tmLive && tmLive.emergency), bank, bankLeft, allow: allowSec(bank), bankOn: true };
+    return { k, acc, events, parts, log, maxK, doneN, paid: false, lastEn: last, late, done: false, closed, emUsed: emN >= ROUND_EM_N, emN, emSec, emActive: !!(tmLive && tmLive.emergency), bank, bankLeft, allow: allowSec(bank), bankOn: true };
   }
   // routine logging: small rewards for categories that have "earn" set (meals, shower...), capped per day
   function routineInfo(sessList, tmLive) {
@@ -4774,12 +4791,13 @@
     });
   }
   const SUBJ_GRACE = 180, subjNeed = (v) => v.subjMin >= 10 ? v.subjMin * 60 - SUBJ_GRACE : v.subjMin * 60; // a subject within 3 minutes of its target still counts
+  const emSecOf = (r) => r.emSec || emMax(Math.max(0, r.emN - 1)); // how long after your last study an emergency break (or two in a row) keeps the chain
   const roundNow = () => { const t = todayStr(); return roundsOf(live(data.sessions).filter((s) => s.date === t), data.timer); };
   const hhmm = (ms) => new Date(ms).toTimeString().slice(0, 5);
   const rndText = () => {
     const r = roundNow(), t = data.timer;
     if (r.closed) return `Last round done · +${r.closed.pts}`;
-    if (r.emActive) return r.lastEn ? `Emergency break · chain safe · back by ${hhmm(r.lastEn + emMax(Math.max(0, r.emN - 1)) * 1000)}` : 'Emergency break · chain safe';
+    if (r.emActive) return r.lastEn ? `Emergency break · chain safe · back by ${hhmm(r.lastEn + emSecOf(r) * 1000)}` : 'Emergency break · chain safe';
     if (r.bankOn) { const b = `Round ${r.k} · ${Math.floor(r.acc / 60)}/60 min${r.bankLeft ? ` · bank ${Math.floor(r.bankLeft / 60)}m` : ''}`; return r.k >= 2 && r.lastEn && t && !isStudyTimer(t) ? `${b} · back by ${hhmm(r.lastEn + retWin(t, r) * 1000)}` : b; }
     const base = r.done ? `Round ${r.k} · break due · ${short(r.acc)}` : `Round ${r.k} · ${Math.floor(r.acc / 60)}/60 min`;
     if (r.done && r.lastEn && t && !isStudyTimer(t)) return `${base} · back by ${hhmm(r.lastEn + retWin(t) * 1000)}`;
@@ -4811,6 +4829,24 @@
     Object.keys(by).forEach((d) => { if (d > today) return; const r = d === today ? roundNow() : roundsOf(by[d], null); best = Math.max(best, r.maxK); if (d >= wk) bestWk = Math.max(bestWk, r.maxK); if (d >= f14) { n++; tot += r.doneN; } });
     return { best, bestWk, avg: n ? tot / n : 0 };
   }
+  // v90: the live part of the chain card (round progress, rewards ahead, bank, back-by countdown). Refreshed every second by tick().
+  function chainLiveHtml() {
+    const r = roundNow(), t = data.timer; if (!r.bankOn) return '';
+    const mins = Math.floor(r.acc / 60), left = Math.max(0, 60 - mins), studying = !!(t && isStudyTimer(t) && t.startedAt);
+    const fin = studying ? ` · done around ${hhmm(Date.now() + (ROUND_SEC - r.acc) * 1000)}` : '';
+    const road = [r.k, r.k + 1, r.k + 2].map((i) => `<span class="${i === r.k ? 'on' : ''}">Round ${i} <b>${roundPts(i) ? '+' + roundPts(i) : 'no reward'}</b></span>`).join('');
+    const bm = Math.floor(r.bankLeft / 60);
+    let back = '';
+    const onBrk = t && (t.roundBreak || t.emergency);
+    if (r.lastEn && (onBrk || (!t && r.k >= 2))) {
+      const dl = r.lastEn + (t && t.emergency ? emSecOf(r) : retWin(t, r)) * 1000, mleft = Math.ceil((dl - Date.now()) / 60000);
+      back = mleft > 0 ? `<div class="ch-back"><span>${onBrk ? 'On break' : 'Away'} · back by <b>${hhmm(dl)}</b> to keep your chain</span><b>${mleft} min left</b></div>` : `<div class="ch-back late"><span>Chain at risk · you are past ${hhmm(dl)}</span></div>`;
+    }
+    return `${back}
+      <div class="ch-prog"><div class="ch-row"><span>Round ${r.k} · ${mins} of 60 min</span><b>${left} min left${fin}</b></div><div class="ch-bar"><i style="width:${Math.min(100, r.acc / ROUND_SEC * 100)}%"></i></div></div>
+      <div class="ch-road" title="What the next rounds pay. A round pays when its hour is done.">${road}</div>
+      <div class="ch-prog bank"><div class="ch-row"><span>Break bank · each full hour adds 10 min</span><b>${bm} / ${BANK_MAX / 60} min</b></div><div class="ch-bar"><i style="width:${Math.min(100, r.bankLeft / BANK_MAX * 100)}%"></i></div></div>`;
+  }
   function chainCardHtml(pts) {
     const r = roundNow(), t = data.timer, td = todayStr(), open = chainOpen(), st = chainStats();
     const how = { late: 'chain ended', break: 'break', emergency: 'emergency break', skip: 'break skipped', routine: 'shower / meal', restored: 'chain restored', last: 'last round', done: 'hour done' };
@@ -4818,7 +4854,7 @@
       ? `<div class="d">Round ${e.k} · ${short(e.min)}${e.pts ? ` · +${e.pts}` : ''}<small>${hhmm(e.st)}–${hhmm(e.en)} · ${how[e.how] || 'break'}</small></div>`
       : `<div class="x">Chain ended · ${e.why === 'mid' ? `away ${e.gapMin} min in the middle of Round ${e.k}` : `back ${e.gapMin} min late (limit ${e.lim || 15})`}<small>${hhmm(e.last)} · Round ${e.k} lost${e.restorable ? ' · you can restore it' : ''}</small></div>`).join('');
     let sub;
-    if (r.emActive) sub = r.lastEn ? `Emergency break · back by ${hhmm(r.lastEn + emMax(Math.max(0, r.emN - 1)) * 1000)}` : 'Emergency break';
+    if (r.emActive) sub = r.lastEn ? `Emergency break · back by ${hhmm(r.lastEn + emSecOf(r) * 1000)}` : 'Emergency break';
     else if (t && t.roundBreak) sub = r.lastEn ? `On break · back by ${hhmm(r.lastEn + retWin(t, r) * 1000)}` : 'On break';
     else if (t && isStudyTimer(t)) sub = r.bankOn ? `Studying now${r.bank ? ` · bank ${Math.floor(r.bank / 60)} min` : ''}` : r.done ? 'Studying · break due' : 'Studying now';
     else if (r.bankOn && r.k >= 2 && r.lastEn) { const dl = r.lastEn + r.allow * 1000; sub = Date.now() < dl ? `Away · back by ${hhmm(dl)} to keep your chain` : 'Chain ended'; }
@@ -4850,9 +4886,9 @@
       <div class="ch-h" data-action="chain-fold" role="button" tabindex="0"><span>Focus chain · Round ${r.k}</span><small>${earned ? `+${earned} today · ` : ''}${open ? '▾ hide' : '▸ show'}</small></div>
       ${open ? `<div class="ch-tl">${rows}${nowRow}</div>
       <div class="ch-stats"><div><b>${st.best}</b><span>best chain ever</span></div><div><b>${st.bestWk}</b><span>best this week</span></div><div><b>${st.avg.toFixed(1)}</b><span>avg rounds / day</span></div></div>
-      ${r.bankOn ? `<div class="ch-em"><span class="note">Break bank · each full hour adds 10 min</span><b>${Math.floor(r.bankLeft / 60)} min</b></div>` : ''}
-      <div class="ch-em"><span class="note">Emergency breaks (30 min each)</span><span class="ch-dots">${dots}</span></div>
-      ${box}${btns.length ? `<div class="ch-acts">${btns.join('')}</div>` : ''}` : `<div class="note" style="margin-top:6px">${sub}</div>`}
+      ${r.bankOn ? `<div id="ch-live">${chainLiveHtml()}</div>` : ''}
+      <div class="ch-em"><span class="note">Emergency breaks left: <b>${ROUND_EM_N - r.emN} of ${ROUND_EM_N}</b> (30 min each)</span><span class="ch-dots">${dots}</span></div>
+      ${box}${btns.length ? `<div class="ch-acts">${btns.join('')}</div>` : ''}` : `<div class="note ch-sum" style="margin-top:6px">${r.bankOn ? `<b>Round ${r.k} · ${Math.floor(r.acc / 60)}/60 min</b> · bank ${Math.floor(r.bankLeft / 60)}m · ${ROUND_EM_N - r.emN} emergency left<br>` : ''}${sub}</div>`}
     </div>`;
   }
   function rndInfo() {
@@ -4993,7 +5029,7 @@
   }
   function backDialog() {
     const nb = nextStudyBlock();
-    const rs0 = roundNow(), dl0 = rs0.lastEn && (rs0.bankOn ? rs0.k >= 2 : rs0.acc >= ROUND_SEC) ? rs0.lastEn + (data.timer && data.timer.emergency ? emMax(Math.max(0, rs0.emN - 1)) : retWin(data.timer, rs0)) * 1000 : 0;
+    const rs0 = roundNow(), dl0 = rs0.lastEn && (rs0.bankOn ? rs0.k >= 2 : rs0.acc >= ROUND_SEC) ? rs0.lastEn + (data.timer && data.timer.emergency ? emSecOf(rs0) : retWin(data.timer, rs0)) * 1000 : 0;
     choiceModal('Break over', `<p style="line-height:1.55">Back to studying to keep your round chain going?${dl0 ? `<br><b>Back by ${hhmm(dl0)}</b> to keep your chain.` : ''}${nb.b ? `<br><span class="note">Next: ${esc(nb.b.topic)} (${nb.b.start}–${nb.b.end})</span>` : ''}</p>`,
       [{ label: 'Not yet' }, { label: 'Back to studying', cls: 'primary', fn: backToStudy }]);
   }
@@ -5003,14 +5039,14 @@
     if (isStudyTimer(t) && t.startedAt) {
       const rn = roundNow();
       if (rn.bankOn) { // v84: no stop at the hour. The round pays at once and the break is banked
-        if (r.seenN === undefined) r.seenN = rn.doneN;
+        if (r.seenN === undefined || r.seenN > rn.doneN) r.seenN = rn.doneN;
         if (rn.doneN > r.seenN) { const k0 = rn.k - 1, p = roundPts(k0); r.seenN = rn.doneN; if (data.settings.sound !== false) ting(); toast(`Round ${k0} done${p ? ` · +${p}` : ''} · ${BANK_PER / 60} min break banked`); }
         return;
       }
       if (Date.now() < r.snooze || r.untilStop === t.id) return;
       if (rn.acc >= ROUND_SEC) roundDialog(t);
     } else if ((t.emergency || t.roundBreak) && t.startedAt && !t.warned3) {
-      const rs = roundNow(), dl = rs.lastEn ? rs.lastEn + (t.emergency ? emMax(Math.max(0, rs.emN - 1)) : retWin(t, rs)) * 1000 : 0;
+      const rs = roundNow(), dl = rs.lastEn ? rs.lastEn + (t.emergency ? emSecOf(rs) : retWin(t, rs)) * 1000 : 0;
       if (dl && (rs.bankOn ? rs.k >= 2 : rs.acc >= ROUND_SEC) && Date.now() >= dl - 180000 && Date.now() < dl) { t.warned3 = true; persist(true); if (data.settings.sound !== false) ting(); toast('About 3 minutes left to keep your chain'); }
       if ((t.emergency || t.roundBreak) && t.mode === 'countdown' && el >= t.targetSec && !t.backAsked) { t.backAsked = true; persist(true); if (data.settings.sound !== false) ting(); backDialog(); }
     } else if ((t.emergency || t.roundBreak) && t.mode === 'countdown' && t.startedAt && el >= t.targetSec && !t.backAsked) {
