@@ -2389,8 +2389,10 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 90, APP_DATE = '30 Nov 2026';
+  const APP_VERSION = 92, APP_DATE = '30 Nov 2026';
   const CHANGELOG = [
+    [92, '1 Dec', 'Cheaper chain restore: it now costs what the next round would pay (was double), at least 10, at most 40 (was 20 to 80), +5 per full hour away beyond the first (was +10), and half price when you were at most 10 minutes past your limit. New setting under Points: Chain restore price (% of the next round, 100 by default, 0 = free).'],
+    [91, '1 Dec', 'New focus chain card (compact tiles): a round badge with one progress bar, tiles for the break bank, emergency breaks left and what the round pays, and a back-by strip while you are on a break. Best chain, this week and the daily average moved to the header; the list of today\'s rounds is folded under Today\'s rounds.'],
     [90, '1 Dec', 'Focus chain card: a progress bar for the current round (minutes left and the time it will finish), the next three rounds with what they pay, a break-bank bar (x / 60 min), a live "back by hh:mm, N min left" countdown while you are on a break, a label on the emergency dots (left of 3), and a one-line summary when the card is collapsed.'],
     [89, '1 Dec', 'Break bank: while a break of 8+ minutes is running, the bank shown now already counts the whole break (it used to show 2 minutes more than you would have after coming back).'],
     [88, '1 Dec', 'The back-by time during an emergency break now matches what the chain really allows (50 minutes per emergency break, so two in a row allow 100), instead of showing an earlier time.'],
@@ -2478,7 +2480,7 @@
         `Reward from round 2: <b>+${v.roundBase}</b>, then <b>+${v.roundStep}</b> more for each round, up to <b>+${v.roundCap}</b>. Round 1 pays nothing; it starts the chain. A round's reward depends on its number in the chain, and it is counted per day.`,
         `Away longer than that, the chain resets to Round 1 and the bank is emptied (you can restore it, see below). Before you finish Round 1 there is no chain yet: a break of 8 to 15 minutes keeps your minutes, longer loses them.`,
         `<i>Days before 29 Nov 2026 keep the older rules (break after each hour, back within 15 minutes).</i>`,
-        `<b>Restore your chain:</b> if you lose your chain after a full hour (any round, Round 1 too), you can pay to keep it, <b>any time the same day</b>. The price is <b>twice what the next round would pay</b> (at least 20), plus <b>10 for each full hour you were away beyond the first</b>, never more than 80 points: ${restorePrice(1, 30)} for Round 1, ${restorePrice(2, 30)} for Round 2, ${restorePrice(5, 30)} for Round 5 when you were away 30 minutes. Once per day, and only if you have the points. You find it on the Focus chain card in Today’s goals, or in the question you get when you come back late. This also works on a chain you closed yourself with Last round ("Reopen the chain"): you carry on to the next round. Undoing the purchase in Spent brings the chain loss back.`,
+        `<b>Restore your chain:</b> if you lose your chain after a full hour (any round, Round 1 too), you can pay to keep it, <b>any time the same day</b>. The price is <b>what the next round would pay</b> (at least 10), plus <b>5 for each full hour you were away beyond the first</b>, never more than 40 points, and <b>half price if you were at most 10 minutes past your limit</b>. Examples with your reward steps: ${restorePrice(1, 40, 15)} for Round 1, ${restorePrice(2, 60, 25)} for Round 2, ${restorePrice(4, 90, 25)} for Round 4 after 90 minutes away; ${restorePrice(4, 30, 25)} for Round 4 when you were only 5 minutes over. You can change the percentage in Points settings (Chain restore price). Once per day, and only if you have the points. You find it on the Focus chain card in Today’s goals, or in the question you get when you come back late. This also works on a chain you closed yourself with Last round ("Reopen the chain"): you carry on to the next round. Undoing the purchase in Spent brings the chain loss back.`,
         `<b>Skip break:</b> while a break or emergency break is running you can go back to studying at any time; only the time you actually spent is taken from the bank.`])}
       ${sec('Last round', [
         `Finish a round early with <b>at least 30 minutes</b> in it and the topic marked complete. You are paid at once, in proportion to the time: 45 of 60 minutes pays 75% of that round's reward. No break is needed.`,
@@ -3637,13 +3639,13 @@
   const clock12 = (m) => { m = ((m % 1440) + 1440) % 1440; const h = Math.floor(m / 60), mm = m % 60; return `${h % 12 || 12}${mm ? ':' + String(mm).padStart(2, '0') : ''} ${h < 12 ? 'am' : 'pm'}`; };
   const bedEarly = (s, v) => { if (kindOf(s.type) !== 'sleep' || s.seconds < v.bedMinH * 3600) return false; const t = new Date(s.start), tod = t.getHours() * 60 + t.getMinutes(); return tod >= 1080 || tod < v.bedBy; };
   const PAUSE_FEE_FROM = Date.UTC(2026, 10, 26, 23, 0); // 04:30 IST on 27 Nov 2026: pauses before the fee existed stay free
-  const PT_DEFAULTS = { bedBonus: 15, bedBy: 30, bedMinH: 5, pauseFee: 5, study30: 10, workout30: 10, workoutMax: 3, moveMin: 20, move: 40, missMove: 10, activeBrk: 5, activeMax: 3, fuel: 5, goal: 50, stretchMin: 540, stretch: 100, plan: 15, loanFee: 25, loanMax: 1500, loanShare: 50, planWindow: 60, earlyFloor: 50, blockH: 30, blockM: 20, blockL: 10, roundBase: 10, roundStep: 5, roundCap: 40, routineCap: 10, subjDay: 30, subjMin: 20, missSubject: 5, checkin: 5, journal: 5, sleep: 5, streak3: 20, streak7: 50, streak30: 150, allSubjects: 50, missGoal: 20, missBlock: 10, cap: 30, meditate30: 10, meditateMax: 2, earlyStart: 15, earlyWin: 60, wakeSteady: 10, wakeWin: 30, revise: 10, weak: 15, weakMin: 30, noMiss: 25, boss: 300, weekGoalH: 20, perfectWeek: 100, improve: 30, comeback: 20, comebackMin: 60, streak14: 30, mile50: 50, mile100: 100, mile250: 250, weekReview: 15, mock: 30, mockBeat: 15, discPct: 30 };
+  const PT_DEFAULTS = { bedBonus: 15, bedBy: 30, bedMinH: 5, pauseFee: 5, study30: 10, workout30: 10, workoutMax: 3, moveMin: 20, move: 40, missMove: 10, activeBrk: 5, activeMax: 3, fuel: 5, goal: 50, stretchMin: 540, stretch: 100, plan: 15, loanFee: 25, loanMax: 1500, loanShare: 50, planWindow: 60, earlyFloor: 50, blockH: 30, blockM: 20, blockL: 10, roundBase: 10, roundStep: 5, roundCap: 40, restorePct: 100, routineCap: 10, subjDay: 30, subjMin: 20, missSubject: 5, checkin: 5, journal: 5, sleep: 5, streak3: 20, streak7: 50, streak30: 150, allSubjects: 50, missGoal: 20, missBlock: 10, cap: 30, meditate30: 10, meditateMax: 2, earlyStart: 15, earlyWin: 60, wakeSteady: 10, wakeWin: 30, revise: 10, weak: 15, weakMin: 30, noMiss: 25, boss: 300, weekGoalH: 20, perfectWeek: 100, improve: 30, comeback: 20, comebackMin: 60, streak14: 30, mile50: 50, mile100: 100, mile250: 250, weekReview: 15, mock: 30, mockBeat: 15, discPct: 30 };
   const PT_LABELS = [
     ['study30', 'Study, per 30 minutes (paid per minute)'], ['workout30', 'Workout, per 30 minutes (paid per minute)'], ['workoutMax', 'Workout: most 30-minute blocks counted per day'], ['moveMin', 'Move goal: minutes of workout in a day'], ['move', 'Move goal reached (workout)'], ['missMove', 'Move goal missed, no workout: penalty (not on rest days)'], ['activeBrk', 'Active break (8+ minutes of workout in a focus-round break): reward'], ['activeMax', 'Active break (workout): most counted per day'], ['fuel', 'Fuel bonus: percent extra on study-minute points on workout days (Move goal reached)'], ['meditate30', 'Meditation, per 30 minutes (paid per minute)'], ['meditateMax', 'Meditation: most 30-minute blocks counted per day'], ['goal', 'Daily goal reached'], ['stretchMin', 'Stretch goal (minutes of study)'], ['stretch', 'Stretch goal reached (bonus on top)'], ['plan', 'Planned the day early'], ['planWindow', 'Plan within this many minutes of waking'], ['earlyFloor', 'Finish a block early: minimum % of the planned time'], ['loanFee', 'Loan fee (%, charged up front)'], ['loanMax', 'Loan: maximum amount'], ['loanShare', 'Loan auto-repay share of daily earnings (%)'],
     ['blockM', 'Study block done: reward per hour of block length (30 min pays half, max 3 hours)'], ['routineCap', 'Routine logging (meals, shower…): maximum points per day'], ['roundBase', 'Focus round 2 reward (1h of study, then a break and back in 15 min)'], ['roundStep', 'Focus rounds: extra for each round after'], ['roundCap', 'Focus rounds: maximum reward'], ['subjDay', 'Every subject studied today: reward'], ['subjMin', 'Minutes of study per subject to count today'], ['missSubject', 'Subject skipped today: penalty each'],
     ['checkin', 'Evening check-in'], ['journal', 'Journal entry'], ['sleep', 'Sleep logged'], ['bedBonus', 'Early bedtime bonus (a sleep entry that starts before the cutoff; 0 = off)'], ['bedBy', 'Early bedtime cutoff, in minutes after midnight (30 = 12:30 am)'], ['bedMinH', 'Early bedtime: least hours of sleep that count'],
     ['streak3', '3-day streak'], ['streak7', '7-day streak'], ['streak30', '30-day streak'], ['allSubjects', 'Every subject studied in a week'],
-    ['missGoal', 'Missed goal: maximum penalty'], ['missBlock', 'Missed study block'], ['cap', 'Daily penalty cap'], ['pauseFee', 'Pause fee: points per paused minute (study timer, from the 1st full minute; 0 = off)'],
+    ['missGoal', 'Missed goal: maximum penalty'], ['missBlock', 'Missed study block'], ['cap', 'Daily penalty cap'], ['restorePct', 'Chain restore price: % of the next round\'s reward (100 = the same, 50 = half, 0 = free)'], ['pauseFee', 'Pause fee: points per paused minute (study timer, from the 1st full minute; 0 = off)'],
     ['earlyStart', 'Early start: first study within the window after waking'], ['earlyWin', 'Early start window (minutes after waking)'],
     ['wakeSteady', 'Steady wake time (within the window of your usual week)'], ['wakeWin', 'Steady wake window (minutes)'],
     ['revise', 'Revision: study a topic last covered 3+ days ago (10+ min)'], 
@@ -4642,7 +4644,14 @@
   const emNowTest = (ems, last) => ems.some((t0) => t0 >= last - 120000);
   const CHAIN_WIN = 86400, LATE_ASK_WIN = 3600; // a lost chain can be bought back any time today; the question on return is asked up to 60 minutes late
   // twice what the next round would have paid (20 to 80), plus 10 for each full hour away beyond the first (still at most 80)
-  const restorePrice = (k, gapMin) => Math.min(80, Math.max(20, 2 * roundPts(k + 1)) + 10 * Math.max(0, Math.floor((gapMin || 0) / 60) - 1));
+  // what the next round would pay (x the setting, 100% by default), +5 for each full hour away beyond the first, at least 10, at most 40.
+  // Up to 10 minutes past the limit costs half (a few minutes over should not cost a whole round).
+  const restorePrice = (k, gapMin, lim) => {
+    const pct = Math.max(0, ptv().restorePct) / 100; if (pct <= 0) return 0;
+    const g = gapMin || 0, late = g - (lim === undefined || isNaN(lim) ? 15 : lim);
+    const full = Math.min(Math.round(40 * pct), Math.max(Math.round(10 * pct), Math.round(roundPts(k + 1) * pct) + 5 * Math.max(0, Math.floor(g / 60) - 1)));
+    return late <= 10 ? Math.max(Math.round(5 * pct), Math.round(full / 2)) : full;
+  };
   function roundsOfOld(sessList, tmLive) {
     const it = sessList.filter((s) => kindOf(s.type) === 'study' && s.seconds >= 60).map((s) => ({ st: s.start, sec: s.seconds, en: s.start + (s.seconds + (s.pausedSec || 0)) * 1000, last: !!s.lastRound, eb: !!s.emBefore, early: !!s.earlyBrk }));
     if (tmLive && kindOf(tmLive.type) === 'study') it.push({ st: tmLive.startWall, sec: Math.round(elapsedMs(tmLive) / 1000), en: Date.now(), last: !!tmLive.lastRound, eb: !!tmLive.emBefore });
@@ -4803,8 +4812,8 @@
     if (r.done && r.lastEn && t && !isStudyTimer(t)) return `${base} · back by ${hhmm(r.lastEn + retWin(t) * 1000)}`;
     return base;
   };
-  function restoreChain(after, k, gapMin) {
-    const pts = computePoints(), price = restorePrice(k, gapMin), td = todayStr();
+  function restoreChain(after, k, gapMin, lim) {
+    const pts = computePoints(), price = restorePrice(k, gapMin, lim), td = todayStr();
     if (live(data.redemptions).some((x) => x.chainRestore && x.date === td)) { toast('You already restored a chain today'); return false; }
     if (pts.debt > 0) { toast(`Repay your loan first (you owe ${pts.debt})`); return false; }
     if (pts.A < price) { toast(`You need ${price} points to restore the chain (you have ${pts.A})`); return false; }
@@ -4814,9 +4823,9 @@
     return true;
   }
   function lateAsk(l) {
-    const price = restorePrice(l.k, l.gapMin), td = todayStr(), bought = live(data.redemptions).some((x) => x.chainRestore && x.date === td), A = computePoints().A;
+    const price = restorePrice(l.k, l.gapMin, l.lim), td = todayStr(), bought = live(data.redemptions).some((x) => x.chainRestore && x.date === td), A = computePoints().A;
     const canBuy = l.canBuy && !bought && A >= price, btns = [{ label: 'No, reset my chain' }];
-    if (canBuy) btns.push({ label: `Restore chain · ${price} pts`, cls: l.canEm ? '' : 'primary', fn: () => restoreChain(l.last, l.k, l.gapMin) });
+    if (canBuy) btns.push({ label: `Restore chain · ${price} pts`, cls: l.canEm ? '' : 'primary', fn: () => restoreChain(l.last, l.k, l.gapMin, l.lim) });
     if (l.canEm) btns.push({ label: 'Yes, emergency (free)', cls: 'primary', fn: () => { if (data.timer) { data.timer.emBefore = true; data.timerUpdatedAt = Date.now(); persist(true); render(); toast('Emergency break used. Chain kept.'); } } });
     const why = l.canEm ? `If it was a shower, meal or something urgent, use one of your <b>emergency breaks</b> (free) and keep the chain.` : 'An emergency break cannot cover this much time.';
     const buy = l.canBuy ? (bought ? ' You already restored a chain today.' : A < price ? ` Restoring it costs ${price} points (you have ${A}).` : ` Or pay <b>${price} points</b> to restore it.`) : '';
@@ -4833,19 +4842,20 @@
   function chainLiveHtml() {
     const r = roundNow(), t = data.timer; if (!r.bankOn) return '';
     const mins = Math.floor(r.acc / 60), left = Math.max(0, 60 - mins), studying = !!(t && isStudyTimer(t) && t.startedAt);
-    const fin = studying ? ` · done around ${hhmm(Date.now() + (ROUND_SEC - r.acc) * 1000)}` : '';
-    const road = [r.k, r.k + 1, r.k + 2].map((i) => `<span class="${i === r.k ? 'on' : ''}">Round ${i} <b>${roundPts(i) ? '+' + roundPts(i) : 'no reward'}</b></span>`).join('');
-    const bm = Math.floor(r.bankLeft / 60);
+    const fin = studying ? ` · done ~${hhmm(Date.now() + (ROUND_SEC - r.acc) * 1000)}` : '';
+    const bm = Math.floor(r.bankLeft / 60), emLeft = ROUND_EM_N - r.emN, p0 = roundPts(r.k), p1 = roundPts(r.k + 1);
     let back = '';
     const onBrk = t && (t.roundBreak || t.emergency);
     if (r.lastEn && (onBrk || (!t && r.k >= 2))) {
       const dl = r.lastEn + (t && t.emergency ? emSecOf(r) : retWin(t, r)) * 1000, mleft = Math.ceil((dl - Date.now()) / 60000);
-      back = mleft > 0 ? `<div class="ch-back"><span>${onBrk ? 'On break' : 'Away'} · back by <b>${hhmm(dl)}</b> to keep your chain</span><b>${mleft} min left</b></div>` : `<div class="ch-back late"><span>Chain at risk · you are past ${hhmm(dl)}</span></div>`;
+      back = mleft > 0 ? `<div class="chb-back"><span>${onBrk ? '☕ On break' : '🚶 Away'} · back by <b>${hhmm(dl)}</b></span><b>${mleft} min left</b></div>` : `<div class="chb-back late"><span>⚠ Chain at risk · you are past ${hhmm(dl)}</span></div>`;
     }
-    return `${back}
-      <div class="ch-prog"><div class="ch-row"><span>Round ${r.k} · ${mins} of 60 min</span><b>${left} min left${fin}</b></div><div class="ch-bar"><i style="width:${Math.min(100, r.acc / ROUND_SEC * 100)}%"></i></div></div>
-      <div class="ch-road" title="What the next rounds pay. A round pays when its hour is done.">${road}</div>
-      <div class="ch-prog bank"><div class="ch-row"><span>Break bank · each full hour adds 10 min</span><b>${bm} / ${BANK_MAX / 60} min</b></div><div class="ch-bar"><i style="width:${Math.min(100, r.bankLeft / BANK_MAX * 100)}%"></i></div></div>`;
+    return `<div class="chb-top"><div class="chb-badge">R${r.k}</div><div class="chb-pr"><div class="chb-r"><b>${mins} of 60 min</b><span>${left} left${fin}</span></div><div class="ch-bar"><i style="width:${Math.min(100, r.acc / ROUND_SEC * 100)}%"></i></div></div></div>
+      <div class="chb-tiles">
+        <div class="chb-t ok"><span>Bank</span><b>${bm} min</b><small>of ${BANK_MAX / 60} max</small></div>
+        <div class="chb-t ${emLeft ? '' : 'out'}"><span>Emergency</span><b>${emLeft} left</b><small>30 min each</small></div>
+        <div class="chb-t"><span>Round pays</span><b>${p0 ? '+' + p0 : '–'}</b><small>${p1 ? 'then +' + p1 : ''}</small></div>
+      </div>${back}`;
   }
   function chainCardHtml(pts) {
     const r = roundNow(), t = data.timer, td = todayStr(), open = chainOpen(), st = chainStats();
@@ -4865,16 +4875,16 @@
     const lastLog = r.log[r.log.length - 1], closedRow = lastLog && lastLog.t === 'round' && lastLog.how === 'last' ? lastLog : null, endRow = lastLog && lastLog.t === 'end' && lastLog.restorable ? lastLog : null; // only the chain that ended most recently can be restored; once you have studied again, an older loss is history
     let box = '';
     if (endRow) {
-      const price = restorePrice(endRow.k, endRow.gapMin), bought = live(data.redemptions).some((x) => x.chainRestore && x.date === td);
+      const price = restorePrice(endRow.k, endRow.gapMin, endRow.lim), bought = live(data.redemptions).some((x) => x.chainRestore && x.date === td);
       if (bought) box = '<div class="ch-buy off"><span class="note">Chain restore already used today</span></div>';
       else if (pts.A < price) box = `<div class="ch-buy off"><span><b>Restore Round ${endRow.k}</b><br><span class="note">Costs ${price} points · you have ${pts.A}</span></span></div>`;
-      else box = `<div class="ch-buy"><span><b>Restore Round ${endRow.k}</b><br><span class="note">Back ${endRow.gapMin >= 120 ? Math.round(endRow.gapMin / 6) / 10 + ' h' : endRow.gapMin + ' min'} late · any time today · once a day</span></span><button class="btn sm" data-action="chain-restore" data-after="${endRow.last}" data-k="${endRow.k}" data-gap="${endRow.gapMin}">Restore · ${price} pts</button></div>`;
+      else box = `<div class="ch-buy"><span><b>Restore Round ${endRow.k}</b><br><span class="note">Back ${endRow.gapMin >= 120 ? Math.round(endRow.gapMin / 6) / 10 + ' h' : endRow.gapMin + ' min'} late · any time today · once a day</span></span><button class="btn sm" data-action="chain-restore" data-after="${endRow.last}" data-k="${endRow.k}" data-gap="${endRow.gapMin}" data-lim="${endRow.lim === undefined ? 15 : endRow.lim}">Restore · ${price} pts</button></div>`;
     }
     if (!endRow && closedRow) { // you closed the chain yourself with Last round: it can be bought back too
-      const price = restorePrice(closedRow.k, 0), bought = live(data.redemptions).some((x) => x.chainRestore && x.date === td);
+      const price = restorePrice(closedRow.k, 0, -1000), bought = live(data.redemptions).some((x) => x.chainRestore && x.date === td);
       if (bought) box = '<div class="ch-buy off"><span class="note">Chain restore already used today</span></div>';
       else if (pts.A < price) box = `<div class="ch-buy off"><span><b>Reopen the chain</b><br><span class="note">Costs ${price} points · you have ${pts.A}</span></span></div>`;
-      else box = `<div class="ch-buy"><span><b>Reopen the chain</b><br><span class="note">You closed it after Round ${closedRow.k} · keep going to Round ${closedRow.k + 1} · once a day</span></span><button class="btn sm" data-action="chain-restore" data-after="${closedRow.en}" data-k="${closedRow.k}" data-gap="0">Reopen · ${price} pts</button></div>`;
+      else box = `<div class="ch-buy"><span><b>Reopen the chain</b><br><span class="note">You closed it after Round ${closedRow.k} · keep going to Round ${closedRow.k + 1} · once a day</span></span><button class="btn sm" data-action="chain-restore" data-after="${closedRow.en}" data-k="${closedRow.k}" data-gap="0" data-lim="-1000">Reopen · ${price} pts</button></div>`;
     }
     const btns = [];
     if (t && (t.roundBreak || t.emergency)) btns.push('<button class="btn sm primary" data-action="back-study">Back to studying</button>');
@@ -4882,6 +4892,15 @@
     if (emergencyOk()) btns.push(`<button class="btn sm" data-action="emergency">🚿 ${emLabel()}</button>`);
     if (t && isStudyTimer(t) && lastRoundOk()) btns.push('<button class="btn sm" data-action="last-round">🏁 Last round</button>');
     const earned = r.events.reduce((n, e) => n + e.pts, 0);
+    const rowsOk = r.log.length;
+    if (r.bankOn) return `<div class="ch-card chb">
+      <div class="ch-h" data-action="chain-fold" role="button" tabindex="0"><span>Focus chain</span><small>${earned ? `+${earned} today · ` : ''}best ${st.best} · week ${st.bestWk} · ${st.avg.toFixed(1)}/day ${open ? '▾' : '▸'}</small></div>
+      ${open ? `<div id="ch-live">${chainLiveHtml()}</div>
+      ${(t && (t.roundBreak || t.emergency)) || (!t && r.k >= 2 && r.lastEn && Date.now() < r.lastEn + r.allow * 1000) ? '' : `<div class="note chb-sub">${sub}</div>`}
+      ${box}${btns.length ? `<div class="ch-acts">${btns.join('')}</div>` : ''}
+      ${rowsOk ? `<details class="chb-log"><summary>Today's rounds (${r.log.filter((e) => e.t === 'round').length})</summary><div class="ch-tl">${rows}</div></details>` : ''}`
+      : `<div class="note ch-sum" style="margin-top:6px"><b>Round ${r.k} · ${Math.floor(r.acc / 60)}/60 min</b> · bank ${Math.floor(r.bankLeft / 60)}m · ${ROUND_EM_N - r.emN} emergency left<br>${sub}</div>`}
+    </div>`;
     return `<div class="ch-card">
       <div class="ch-h" data-action="chain-fold" role="button" tabindex="0"><span>Focus chain · Round ${r.k}</span><small>${earned ? `+${earned} today · ` : ''}${open ? '▾ hide' : '▸ show'}</small></div>
       ${open ? `<div class="ch-tl">${rows}${nowRow}</div>
@@ -5521,8 +5540,8 @@
     'chain-fold': () => { try { localStorage.setItem('st-chain-open', chainOpen() ? '0' : '1'); } catch (e) { /* private mode */ } render(); },
     'back-study': () => backToStudy(),
     'chain-restore': (el) => {
-      const after = +el.dataset.after, k = +el.dataset.k, gapMin = +el.dataset.gap, price = restorePrice(k, gapMin);
-      choiceModal('Restore your chain?', `<p style="line-height:1.55">Pay <b>${price} points</b> to keep your chain going (after a late return, or after you closed it with Last round). You will be on <b>Round ${k + 1}</b>. You can do this once a day.</p>`, [{ label: 'Cancel' }, { label: `Pay ${price} points`, cls: 'primary', fn: () => restoreChain(after, k, gapMin) }]);
+      const after = +el.dataset.after, k = +el.dataset.k, gapMin = +el.dataset.gap, lim = el.dataset.lim === undefined ? undefined : parseInt(el.dataset.lim, 10), price = restorePrice(k, gapMin, lim);
+      choiceModal('Restore your chain?', `<p style="line-height:1.55">Pay <b>${price} points</b> to keep your chain going (after a late return, or after you closed it with Last round). You will be on <b>Round ${k + 1}</b>. You can do this once a day.</p>`, [{ label: 'Cancel' }, { label: `Pay ${price} points`, cls: 'primary', fn: () => restoreChain(after, k, gapMin, lim) }]);
     },
     'break-now': () => {
       const t = data.timer, r = roundNow(); if (!t || !isStudyTimer(t) || (!r.bankOn && (r.done || r.acc < ROUND_EARLY_FROM))) return;
@@ -5894,6 +5913,6 @@
     bkInit();
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
     // expose a small hook for automated tests
-    window.__st = { famOf, bossRoster: BOSS_ROSTER, bossArt, bossPick, bossRoll, bossCtx, bossInfo, startTimer, rndText, roundNow, APP_VERSION, get data() { return data; }, get hist() { return hist; }, persist, ui, render, computePoints, rewardState, rewardPrice, levelOf, subjectGroups, actualRaw, donutSlices, weekReview, parseQuickEntry, streak, dayStats, isRest, ting, weekStats, mergeData, todayStr, resolvePlan, blockActual, blockTimes, blockStatus, parseQuickLines, activePlanDate, ttDate, anchorMs };
+    window.__st = { restorePrice, famOf, bossRoster: BOSS_ROSTER, bossArt, bossPick, bossRoll, bossCtx, bossInfo, startTimer, rndText, roundNow, APP_VERSION, get data() { return data; }, get hist() { return hist; }, persist, ui, render, computePoints, rewardState, rewardPrice, levelOf, subjectGroups, actualRaw, donutSlices, weekReview, parseQuickEntry, streak, dayStats, isRest, ting, weekStats, mergeData, todayStr, resolvePlan, blockActual, blockTimes, blockStatus, parseQuickLines, activePlanDate, ttDate, anchorMs };
   })();
 })();
