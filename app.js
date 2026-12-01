@@ -2389,8 +2389,9 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 93, APP_DATE = '30 Nov 2026';
+  const APP_VERSION = 94, APP_DATE = '30 Nov 2026';
   const CHANGELOG = [
+    [94, '1 Dec', 'Fixed: in the first 30 seconds after you go back to studying from a break, the bank briefly showed the full amount again (the new timer was ignored until it was 30 seconds old). The break now comes out of the bank right away.'],
     [93, '1 Dec', 'Chain restore has no daily limit any more: you can restore (or reopen) as often as you like, at the same price each time. Two new settings under Points: restores allowed per day (0 = no limit) and a price increase in % for each extra restore the same day (0 = flat).'],
     [92, '1 Dec', 'Cheaper chain restore: it now costs what the next round would pay (was double), at least 10, at most 40 (was 20 to 80), +5 per full hour away beyond the first (was +10), and half price when you were at most 10 minutes past your limit. New setting under Points: Chain restore price (% of the next round, 100 by default, 0 = free).'],
     [91, '1 Dec', 'New focus chain card (compact tiles): a round badge with one progress bar, tiles for the break bank, emergency breaks left and what the round pays, and a back-by strip while you are on a break. Best chain, this week and the daily average moved to the header; the list of today\'s rounds is folded under Today\'s rounds.'],
@@ -4732,10 +4733,10 @@
     // the same minutes can never count twice: a session (or a copy of the running timer) that overlaps an earlier one only counts for the part after it
     for (let i = 1, end = it.length ? it[0].en : 0; i < it.length; i++) {
       const x = it[i], ov = Math.max(0, Math.round((end - x.st) / 1000));
-      if (ov > 0) { x.sec = Math.max(0, x.sec - ov); x.st = Math.min(x.en, end); }
+      if (ov > 0) { x.sec = Math.max(0, x.sec - ov); x.st = Math.min(x.en, end); x.cut = true; }
       end = Math.max(end, x.en);
     }
-    for (let i = it.length - 1; i >= 0; i--) if (it[i].sec < 30) it.splice(i, 1);
+    for (let i = it.length - 1; i >= 0; i--) if (it[i].cut && it[i].sec < 30) it.splice(i, 1); // only a copy that overlaps is dropped; a fresh timer (even 5 seconds old) counts at once
     const ems = sessList.filter((s) => s.emergency).map((s) => s.start);
     if (tmLive && tmLive.emergency) ems.push(tmLive.startWall);
     const rcat = new Set(live(data.categories).filter((c) => c.earn && c.earn.pts > 0 && c.kind === 'neutral').map((c) => c.id));
