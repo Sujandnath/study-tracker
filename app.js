@@ -185,6 +185,7 @@
     d.pointsCfg.startDate = d.pointsCfg.startDate || todayStr(); // points start counting the day this version is first opened
     if (d.pointsCfg.penalties === undefined) d.pointsCfg.penalties = true;
     if (!d.pointsCfg.v || typeof d.pointsCfg.v !== 'object') d.pointsCfg.v = {};
+    if (!Array.isArray(d.pointsCfg.hist)) d.pointsCfg.hist = []; // dated changes of the point values: {at, k, from, to}, so a change counts only from the moment it was made
     d.pointsCfg.updatedAt = d.pointsCfg.updatedAt || 0;
     d.pointsCfg.lockUntil = d.pointsCfg.lockUntil || 0;
     d.pointsCfg.planBy = d.pointsCfg.planBy || '08:00';
@@ -275,6 +276,7 @@
     jr: { q: '', month: 'all', tab: 'entries' }, jrUnlocked: false, jrFails: 0, jrUntil: 0, shop: { cat: 'all', sort: 'ready', more: false },
     donut: { mode: 'type', sel: null },
     imp: { text: false, q: '', res: [] },
+    nt: {},
     lib: { org: false, sel: [] },
     ms: { open: (() => { try { return localStorage.getItem('st-ms-open') !== '0'; } catch (e) { return true; } })(), all: false },
     ib: { open: (() => { try { return localStorage.getItem('st-ib-open') !== '0'; } catch (e) { return true; } })() },
@@ -1487,8 +1489,8 @@
     const row = (t, child) => `
       <div class="list-row${child ? ' fam-child' : ''}">
         ${org ? `<input type="checkbox" class="org-ck" data-action="org-pick" data-id="${t.id}" ${sel.has(t.id) ? 'checked' : ''} aria-label="Select ${esc(t.name)}">` : ''}
-        <div class="grow"><div class="nm">${typeDot(t.type)}${esc(t.name)}</div>
-          <div class="meta">${esc(cat(t.type).name)} · ${short(topicTotal(t.name))} logged in total${t.noSuggest ? ' · <span class="nosug">never suggested</span> <button class="linkbtn" data-action="topic-allow" data-id="' + t.id + '">Allow again</button>' : ''}</div></div>
+        <div class="grow"><div class="nm">${typeDot(t.type)}${esc(t.name)}${noteTag(t.name)}</div>
+          <div class="meta">${esc(cat(t.type).name)} · ${short(topicTotal(t.name))} logged in total${t.noSuggest ? ' · <span class="nosug">never suggested</span> <button class="linkbtn" data-action="topic-allow" data-id="' + t.id + '">Allow again</button>' : ''}</div>${topicNotesHtml(t.name, 't:' + t.id)}</div>
 
         ${subs.length && !org ? `<select class="subj-sel" data-change="topic-subject" data-id="${t.id}" aria-label="Subject">${opts(subIds.has(t.subjectId) ? t.subjectId : '')}</select>` : ''}
         ${org ? '' : `<button class="btn sm primary" data-action="topic-tl" data-id="${t.id}" title="Add to the timetable">+ Timeline</button><button class="btn sm" data-action="topic-edit" data-id="${t.id}">Edit</button>
@@ -2389,8 +2391,10 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 95, APP_DATE = '30 Nov 2026';
+  const APP_VERSION = 97, APP_DATE = '2 Dec 2026';
   const CHANGELOG = [
+    [97, '2 Dec', 'A change to a point value now counts only from the moment you make it. Days that are already over keep the values they had, and today\'s study minutes are paid at the old rate up to the change and the new rate after it. Other bonuses and penalties on today use the new value. Reset to defaults is dated too. Changes made before this version have no date, so they are treated as always having applied.'],
+    [96, '2 Dec', 'Your session comments now show up where you plan: every topic row (Topics page, Main topics and the history list) shows a 💬 count and the latest comment, with "Show all notes" to open the full list with dates. Timetable blocks (list and timeline) show a 💬 badge; tap it in the list, or open the block, to read the notes. Links in comments are clickable and open in a new tab.'],
     [95, '2 Dec', 'Rewards: a "Why this price?" note on every reward (write it in Edit; a small ⓘ on the card opens it). Break picker: you choose the break length (− / + in 5 minute steps, quick 5 / 10 / all bank), a live line shows what it does to the bank (or "bank not used" for a meal, shower or other rewarded activity) and warns if it would use grace or end the chain, and the timeline is now just now / break ends / back by with the cushion.'],
     [94, '1 Dec', 'Fixed: in the first 30 seconds after you go back to studying from a break, the bank briefly showed the full amount again (the new timer was ignored until it was 30 seconds old). The break now comes out of the bank right away.'],
     [93, '1 Dec', 'Chain restore has no daily limit any more: you can restore (or reopen) as often as you like, at the same price each time. Two new settings under Points: restores allowed per day (0 = no limit) and a price increase in % for each extra restore the same day (0 = flat).'],
@@ -2747,6 +2751,7 @@
             <div class="btopic">${typeDot(b.type)}${esc(b.topic || defaultLabel(b.type))}</div>
             <div class="bmeta">${spill(st)} <span>Planned ${fmtDur(dur)}${st.act ? ' · Did ' + short(st.act) : ''}</span></div>
             ${b.note ? `<div class="note" style="margin-top:4px">${linkify(b.note)}</div>` : ''}
+            ${blockNotesHtml(b)}
           </div>
           <div class="bact">
             ${canStart ? `<button class="btn sm primary" data-action="tt-start" data-date="${date}" data-id="${b.id}">${st.act && st.key !== 'done' ? 'Resume' : 'Start'}</button>` : ''}
@@ -2863,6 +2868,20 @@
   }
   const agoText = (d) => { if (!d) return 'not studied yet'; const n = Math.round((parseYmd(todayStr()) - parseYmd(d)) / 864e5); return n <= 0 ? 'last studied today' : n === 1 ? 'last studied yesterday' : n < 14 ? `last studied ${n} days ago` : `last studied ${Math.round(n / 7)} weeks ago`; };
   const topicMeta = (e) => e ? `${agoText(e.last)}${e.sec ? ' · ' + short(e.sec) + ' total' : ''}` : 'not studied yet';
+  // comments you wrote on sessions of a topic, newest first (shown on the topic rows and the timetable blocks)
+  function topicNotes(name) {
+    const k = (name || '').trim().toLowerCase(); if (!k) return [];
+    return live(data.sessions).map((x, i) => ({ x, i })).filter(({ x }) => x.topic && x.topic.trim().toLowerCase() === k && (x.comment || '').trim())
+      .sort((a, b) => (a.x.date < b.x.date ? 1 : a.x.date > b.x.date ? -1 : b.i - a.i)).map(({ x }) => ({ date: x.date, text: x.comment.trim() }));
+  }
+  const notesList = (ns) => `<div class="nt-list">${ns.map((n) => `<div class="nt-item">${linkify(n.text)}<em>${fmtShort(n.date)}</em></div>`).join('')}</div>`;
+  // latest note + "show all" under a topic row; key tells which row is open
+  function topicNotesHtml(name, key) {
+    const ns = topicNotes(name); if (!ns.length) return '';
+    const open = !!ui.nt[key];
+    return `<div class="nt-last">“${linkify(ns[0].text)}”</div>${ns.length > 1 ? `<button class="linkbtn nt-more" data-action="nt-toggle" data-k="${esc(key)}">${open ? 'Hide notes ▴' : `Show all ${ns.length} notes ▾`}</button>` : ''}${open && ns.length > 1 ? notesList(ns) : ''}`;
+  }
+  const noteTag = (name) => { const n = topicNotes(name).length; return n ? `<span class="nt-tag" title="Notes from your sessions">💬 ${n}</span>` : ''; };
   // one dialog for "add to the timeline": day, length and an optional start time
   function addDialog(spec) {
     const d0 = ttDate(), len = defaultBlockMin();
@@ -2898,7 +2917,7 @@
       const pb = plannedOf(i.text), sd = studied(i.text);
       return `<li class="${i.done || sd ? 'done' : ''}">
         <input type="checkbox" data-change="imp-done" data-id="${i.id}" ${i.done ? 'checked' : ''} aria-label="Covered">
-        <div class="imp-wrap"><input class="imp-item" data-bind="imp-item" data-id="${i.id}" value="${esc(i.text)}" aria-label="Topic"><small class="imp-meta">${esc(topicMeta(idx.get(i.text.trim().toLowerCase())))}</small></div>
+        <div class="imp-wrap"><input class="imp-item" data-bind="imp-item" data-id="${i.id}" value="${esc(i.text)}" aria-label="Topic"><small class="imp-meta">${esc(topicMeta(idx.get(i.text.trim().toLowerCase())))}${noteTag(i.text)}</small>${topicNotesHtml(i.text, 'm:' + i.id)}</div>
         ${sd ? '<span class="ib-state ok">Studied</span>' : ''}
         ${pb ? `<span class="ib-state">${pb.start}–${pb.end}</span>`
           : `<span class="ib-add"><button class="btn sm primary" data-action="ib-add" data-id="${i.id}" title="Add to the timeline">+ Timeline</button><button class="btn sm" data-action="ib-more" data-id="${i.id}" aria-label="Choose length and time">▾</button></span>`}
@@ -2916,7 +2935,7 @@
          <div class="imp-search"><input id="imp-q" type="text" data-bind="imp-q" placeholder="Search your topics…" value="${esc(ui.imp.q || '')}" autocomplete="off"></div>
          <ul class="imp-list">${shownItems.map(row).join('')}</ul>
          ${q && !shownItems.length ? '<p class="note imp-empty">No main topic matches.</p>' : ''}
-         ${hist.length ? `<div class="ib-recent"><div class="lbl">From your history <span class="note">topics you have studied</span></div><ul class="imp-list">${hist.map((e, k) => `<li class="hist-li"><div class="imp-wrap"><span class="imp-item hist"><span class="dot" style="background:${cat(e.type).color}"></span>${esc(e.name)}</span><small class="imp-meta">${esc(topicMeta(e))}</small></div><span class="ib-add"><button class="btn sm primary" data-action="ib-hist" data-i="${k}" title="Add to the timeline">+ Timeline</button><button class="btn sm" data-action="ib-hist-more" data-i="${k}" aria-label="Choose day, length and time">▾</button><button class="btn sm" data-action="ib-hist-main" data-i="${k}" title="Keep in Main topics">+ Main</button></span></li>`).join('')}</ul></div>` : ''}
+         ${hist.length ? `<div class="ib-recent"><div class="lbl">From your history <span class="note">topics you have studied</span></div><ul class="imp-list">${hist.map((e, k) => `<li class="hist-li"><div class="imp-wrap"><span class="imp-item hist"><span class="dot" style="background:${cat(e.type).color}"></span>${esc(e.name)}</span><small class="imp-meta">${esc(topicMeta(e))}${noteTag(e.name)}</small>${topicNotesHtml(e.name, 'h:' + e.name.toLowerCase())}</div><span class="ib-add"><button class="btn sm primary" data-action="ib-hist" data-i="${k}" title="Add to the timeline">+ Timeline</button><button class="btn sm" data-action="ib-hist-more" data-i="${k}" aria-label="Choose day, length and time">▾</button><button class="btn sm" data-action="ib-hist-main" data-i="${k}" title="Keep in Main topics">+ Main</button></span></li>`).join('')}</ul></div>` : ''}
          ${items.length ? '' : '<p class="note imp-empty">Keep the topics you must not forget here, then add each to the timeline with one tap.</p>'}
          <div class="imp-add"><input id="imp-new" type="text" placeholder="Add a topic…" autocomplete="off"><button class="btn sm primary" data-action="imp-add">Add</button></div>
          ${recent.length ? `<div class="ib-recent"><div class="lbl">Recent blocks <span class="note">tap to add to this day</span></div><div class="ib-chips">${recent.map((e, k) => `<button class="ib-chip" data-action="ib-recent" data-i="${k}" title="${e.start}"><span class="dot" style="background:${cat(e.type).color}"></span>${esc(e.topic)} <small>${fmtDur(e.minutes)}</small></button>`).join('')}</div></div>` : ''}
@@ -2964,6 +2983,13 @@
     </div>`;
   }
 
+  // 💬 badge on a planned block; tap it to see the notes of that topic
+  function blockNotesHtml(b) {
+    if (!b.topic || ['break', 'sleep'].includes(kindOf(b.type))) return '';
+    const ns = topicNotes(b.topic); if (!ns.length) return '';
+    const key = 'b:' + b.id;
+    return `<button class="nt-badge" data-action="nt-toggle" data-k="${key}">💬 ${ns.length} ${ns.length === 1 ? 'note' : 'notes'}</button>${ui.nt[key] ? `<div class="nt-pop">${notesList(ns)}</div>` : ''}`;
+  }
   const TL_H = 56; // pixels per hour on the timeline
   function timelineHtml(date, blocks, plan) {
     const MIN_VIS = Math.ceil(24 / TL_H * 60); // shortest drawn block (~24 min tall) so labels stay readable
@@ -2984,7 +3010,7 @@
       const st = blockStatus(date, b, plan);
       return `<div class="tb st-${st.key}" data-action="tt-sheet" data-id="${b.id}" title="${esc(b.topic || defaultLabel(b.type))} · ${b.start}–${b.end} · ${fmtDur(e - s)} · ${st.label}"
         style="--c:${cat(b.type).color};top:${s / 60 * TL_H}px;height:${Math.max(22, (e - s) / 60 * TL_H)}px;left:calc(${lane / n * 100}% + 2px);width:calc(${100 / n}% - 4px)">
-        <b>${esc(b.topic || defaultLabel(b.type))}</b><span>${b.start}–${b.end}</span><i class="tb-dur">${fmtDur(e - s)}</i><div class="tb-rs"></div></div>`;
+        <b>${esc(b.topic || defaultLabel(b.type))}</b><span>${b.start}–${b.end}</span><i class="tb-dur">${fmtDur(e - s)}</i>${(e - s) / 60 * TL_H >= 36 && b.topic && !['break', 'sleep'].includes(kindOf(b.type)) && topicNotes(b.topic).length ? `<i class="tb-nt">💬 ${topicNotes(b.topic).length}</i>` : ''}<div class="tb-rs"></div></div>`;
     }).join('');
     const ghosts = suggFor(date).map((g) => { const s = offMin(g.start), d = blockDur(g);
       return `<div class="tb sg" data-action="sg-open" data-id="${g.id}" title="Suggested: ${esc(g.topic)} · ${g.start}–${g.end} · ${fmtDur(d)}" style="top:${s / 60 * TL_H}px;height:${Math.max(22, d / 60 * TL_H)}px;left:2px;width:calc(100% - 4px)"><b>${g.type === 'break' ? '☕' : '✨'} ${esc(g.topic)}</b><span>${g.start}–${g.end}</span><i class="tb-dur" style="opacity:1">${fmtDur(d)}</i></div>`; }).join('');
@@ -3060,6 +3086,7 @@
           <h3>${esc(b.topic || defaultLabel(b.type))}</h3>
           <p class="note" style="margin:-6px 0 12px">${b.start}–${b.end} · ${fmtDur(dur)} · ${st.label}${act}</p>
           <div class="field"><label>Length</label><div class="dchips">${DUR_PRESETS.map(([m, l]) => `<button class="dchip ${dur === m ? 'on' : ''}" data-action="bs-dur" data-id="${id}" data-m="${m}">${l}</button>`).join('')}</div></div>
+          ${(() => { const ns = b.topic ? topicNotes(b.topic) : []; return ns.length ? `<div class="field"><label>💬 Notes from your sessions</label>${notesList(ns)}</div>` : ''; })()}
           ${st.act > 0 || st.key === 'skipped' ? '' : '<p class="note" style="margin-bottom:10px">Start it to track the time. Once you have studied some of it you can mark it done.</p>'}
           <div class="foot wrap">${btn.join('')}<button class="btn" data-action="modal-close">Close</button></div>
         </div>
@@ -3679,7 +3706,11 @@
       <div class="note">${se.next ? `${(se.next[1] - se.cur).toLocaleString('en-IN')} points to ${se.next[0]} this month` : 'Top rank this month'}${se.past.length ? ' · Before: ' + se.past.map((x) => `${x.m} ${x.r}`).join(', ') : ''}</div></div>`;
     return season;
   }
-  const ptv = () => Object.assign({}, PT_DEFAULTS, data.pointsCfg.v);
+  // The values that were in force at a moment: start from today's values and undo every change made after it.
+  const ptvAt = (ms) => { const r = Object.assign({}, PT_DEFAULTS, data.pointsCfg.v), h = data.pointsCfg.hist || []; for (let i = h.length - 1; i >= 0; i--) if (h[i].at > ms && h[i].k in r) r[h[i].k] = h[i].from; return r; };
+  let ptvClock = 0; // while computePoints walks an old day, every ptv() answers with that day's values
+  const ptv = () => (ptvClock ? ptvAt(ptvClock) : Object.assign({}, PT_DEFAULTS, data.pointsCfg.v));
+  const ptChange = (k, from, to) => { if (from === to) return; const c = data.pointsCfg; c.hist = (c.hist || []).concat([{ at: Date.now(), k, from, to }]); };
   const LOCK_DAYS = 7;
   const ptLocked = () => (data.pointsCfg.lockUntil || 0) > Date.now();
   const lockWhen = () => { const d = new Date(data.pointsCfg.lockUntil); return `${fmtLong(ymd(d))}, ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`; };
@@ -3908,7 +3939,8 @@
   const isWorkout = (s) => !!s.active || (!isMeditation(s) && /workout|exercise|gym|yoga|fitness|\b(walk|walking|run|running|jog|jogging|stretch|stretching|cardio|cycling|swim|swimming|sport|sports|hiit)\b/i.test(cat(s.type).name + ' ' + s.topic));
   function computePoints() {
     refreshGoal();
-    const cfg = data.pointsCfg, v = ptv(), today = todayStr(), now = Date.now();
+    ptvClock = 0;
+    const cfg = data.pointsCfg; let v = ptv(); const today = todayStr(), now = Date.now();
     const start = cfg.startDate || today;
     const by = {}, actual = {};
     live(data.sessions).forEach((s) => {
@@ -3948,6 +3980,7 @@
     let L = 0, A = 0, streakLen = 0, spent = 0, pending = 0, debt = 0, borrowed = 0, repaidAll = 0;
     for (let d = first, guard = 0; d <= today && guard < 4000; d = addDays(d, 1), guard++) {
       const isToday = d === today, finished = !isToday;
+      ptvClock = isToday ? 0 : parseYmd(d).getTime() + 86400000 - 1; v = ptv(); // a finished day keeps the point values it had
       const goal = goalSecOn(d), boost = goalBoostOn(d);
       const list = by[d] || [];
       let study = list.filter((s) => kindOf(s.type) === 'study').reduce((n, s) => n + s.seconds, 0);
@@ -3960,7 +3993,9 @@
       (loanBy[d] || []).forEach((l) => { A += l.principal; debt += l.principal + l.fee; borrowed += l.principal + l.fee; }); // a loan adds spendable points only, never score
       const items = [];
       const add = (label, pts, kind) => { if (pts) items.push({ label, pts, kind }); };
-      const studyPts = Math.round(study / 60 * v.study30 / 30);
+      const studyPts = Math.round((cfg.hist || []).some((e) => e.k === 'study30')
+        ? list.filter((s) => kindOf(s.type) === 'study').reduce((n, s) => n + s.seconds / 60 * ptvAt(s.start || ptvClock || now).study30 / 30, 0) + (isToday && tm && kindOf(tm.type) === 'study' ? tmElapsed / 60 * ptvAt(tm.startedAt || now).study30 / 30 : 0) // each minute is paid at the rate in force when it was studied
+        : study / 60 * v.study30 / 30);
       add(`Study ${short(study)}`, studyPts, 'earn'); // every minute counts
       if (goal > 0 && study >= goal) add('Daily goal reached', v.goal, 'earn');
       if (boost > 0) add(`New-goal boost +${boost}%`, Math.round((studyPts + (goal > 0 && study >= goal ? v.goal : 0)) * boost / 100), 'earn');
@@ -4102,6 +4137,7 @@
       (repBy[d] || []).forEach((r) => { const pay = Math.min(r.amount, A, debt); if (pay > 0) { A -= pay; debt -= pay; repaidAll += pay; } });
       days[d].avail = A;
     }
+    ptvClock = 0; v = ptv();
     // redemptions made before the start date still count as spent (rare)
     return { days, L, A, debt, borrowed, repaidAll, spent, pending, start, today, studyToday: (() => { let s = (by[today] || []).filter((x) => kindOf(x.type) === 'study').reduce((n, x) => n + x.seconds, 0); if (tm && kindOf(tm.type) === 'study') s += tmElapsed; return s; })() };
   }
@@ -4605,6 +4641,7 @@
       <div class="card"><h2>Points settings <button class="btn sm" data-action="pt-set-toggle">${ui.rw.set ? 'Hide' : 'Show'}</button></h2>
         ${lockBox}
         <div ${ui.rw.set ? '' : 'hidden'}>
+        <p class="note" style="margin:0 0 10px">A change to a value counts only from the moment you make it. Past days keep their old values.</p>
         <div class="field"><label>Count points from</label><input type="date" data-change="pt-start" value="${cfg.startDate}" ${dis}></div>
         <div class="field"><label>Fallback planning time when no sleep is logged</label><input type="time" data-change="pt-planby" value="${esc(cfg.planBy || '08:00')}" ${dis}></div>
         <div class="field"><label class="chk"><input type="checkbox" data-change="pt-pen" ${cfg.penalties ? 'checked' : ''} ${dis}> Deduct points for missed goals and blocks</label></div>
@@ -5465,6 +5502,7 @@
       if (ptLocked()) { toast(lockMsg()); return; }
       if (!confirm('Reset all point values to the defaults?')) return;
       ptLog('All point values reset to defaults');
+      { const cur = ptv(); Object.keys(data.pointsCfg.v || {}).forEach((k) => { if (k in PT_DEFAULTS) ptChange(k, cur[k], PT_DEFAULTS[k]); }); }
       data.pointsCfg.v = {}; touch(data.pointsCfg); persist(true); render(); toast('Point values reset');
     },
     // --- subjects
@@ -5488,6 +5526,7 @@
       ui.lib.sel.forEach((id) => { const t = data.topics.find((x) => x.id === id); if (t) { if (target) t.subjectId = target; else delete t.subjectId; touch(t); n++; } });
       ui.lib.sel = []; persist(true); render(); toast(`Moved ${n} ${n === 1 ? 'topic' : 'topics'}`);
     },
+    'nt-toggle': (el) => { const k = el.dataset.k; ui.nt[k] = !ui.nt[k]; render(); },
     'ib-toggle': () => { ui.ib.open = !ui.ib.open; try { localStorage.setItem('st-ib-open', ui.ib.open ? '1' : '0'); } catch (e) { /* ignore */ } render(); },
     'ib-add': (el) => { const it = data.important.items.find((x) => x.id === el.dataset.id); if (it) addBlock(ttDate(), { topic: it.text, priority: it.prio || 'medium' }); },
     'ib-more': (el) => { const it = data.important.items.find((x) => x.id === el.dataset.id); if (it) addDialog({ topic: it.text, priority: it.prio || 'medium', type: (topicIndex().get(it.text.trim().toLowerCase()) || {}).type }); },
@@ -5790,7 +5829,7 @@
       if (ptLocked()) { toast(lockMsg()); render(); return; }
       const old = ptv()[k], nv = Math.max(0, parseFloat(el.value) || 0);
       if (nv === old) { render(); return; }
-      data.pointsCfg.v[k] = nv; touch(data.pointsCfg);
+      data.pointsCfg.v[k] = nv; ptChange(k, old, nv); touch(data.pointsCfg);
       ptLog(`${(PT_LABELS.find((x) => x[0] === k) || [k, k])[1]}: ${old} → ${nv}`);
       persist(true); render();
     },
