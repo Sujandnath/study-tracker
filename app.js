@@ -2389,8 +2389,9 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 94, APP_DATE = '30 Nov 2026';
+  const APP_VERSION = 95, APP_DATE = '30 Nov 2026';
   const CHANGELOG = [
+    [95, '2 Dec', 'Rewards: a "Why this price?" note on every reward (write it in Edit; a small ⓘ on the card opens it). Break picker: you choose the break length (− / + in 5 minute steps, quick 5 / 10 / all bank), a live line shows what it does to the bank (or "bank not used" for a meal, shower or other rewarded activity) and warns if it would use grace or end the chain, and the timeline is now just now / break ends / back by with the cushion.'],
     [94, '1 Dec', 'Fixed: in the first 30 seconds after you go back to studying from a break, the bank briefly showed the full amount again (the new timer was ignored until it was 30 seconds old). The break now comes out of the bank right away.'],
     [93, '1 Dec', 'Chain restore has no daily limit any more: you can restore (or reopen) as often as you like, at the same price each time. Two new settings under Points: restores allowed per day (0 = no limit) and a price increase in % for each extra restore the same day (0 = flat).'],
     [92, '1 Dec', 'Cheaper chain restore: it now costs what the next round would pay (was double), at least 10, at most 40 (was 20 to 80), +5 per full hour away beyond the first (was +10), and half price when you were at most 10 minutes past your limit. New setting under Points: Chain restore price (% of the next round, 100 by default, 0 = free).'],
@@ -4194,6 +4195,7 @@
         <div class="field grow"><label>Price rise per use (%)</label><input type="number" id="rw-rise" min="0" max="200" step="5" value="${r.rise || 0}"></div>
       </div>
       <div class="field"><label>While you owe a loan</label><select id="rw-debt"><option value="0" ${!r.allowDebt ? 'selected' : ''}>Blocked until the loan is repaid</option><option value="1" ${r.allowDebt ? 'selected' : ''}>Still allowed (small rewards)</option></select></div>
+      <div class="field"><label>Why this price? <span class="note">(optional, only you see it)</span></label><textarea id="rw-note" rows="2" maxlength="400" placeholder="e.g. Costs a lot because it ate my evenings last month">${esc(r.note || '')}</textarea></div>
       <p class="note">The price rise applies for each time you redeemed it in the last 7 days, so a snack cannot become an everyday habit.</p>`, () => {
       const name = $('#rw-name').value.trim(), cost = parseInt($('#rw-cost').value, 10);
       if (!name) { toast('Give the reward a name'); return false; }
@@ -4205,6 +4207,7 @@
       Object.assign(rec, { name: nv.name, cost: nv.cost, limit: nv.limit, needsGoal: nv.needsGoal, rise: nv.rise, allowDebt: nv.allowDebt });
       if (nv.special) rec.special = nv.special; else delete rec.special;
       { const ic = ($('#rw-icon').value || '').trim(); if (ic) rec.icon = ic; else delete rec.icon; }
+      { const nt = ($('#rw-note').value || '').trim(); if (nt) rec.note = nt; else delete rec.note; }
       if (!existing) ptLog(`Added reward "${nv.name}" (${nv.cost} points)`);
       else {
         const ch = [];
@@ -4501,7 +4504,7 @@
         ${st.ok ? '<span class="shop-tag">READY</span>' : ''}
         <span class="shop-price">${st.free ? 'Free' : st.price.toLocaleString('en-IN')}</span>
         <div class="shop-ic" style="background:${rwTint(ic)}">${esc(ic)}</div>
-        <h3>${esc(r.name)}</h3><p>${esc(meta(r, st))}</p>
+        <h3>${esc(r.name)}${r.note ? ` <button class="rw-info" data-action="rw-note" data-id="${r.id}" aria-label="Why this price" title="Why this price">ⓘ</button>` : ''}</h3><p>${esc(meta(r, st))}</p>
         ${st.ok ? `<button class="btn primary" data-action="rw-redeem" data-id="${r.id}">Redeem</button>`
           : `<div class="bar"><i style="width:${pct}%"></i></div><div class="shop-need">${esc(st.why)}</div>`}
         <div class="shop-manage"><button class="linkbtn" data-action="rw-edit" data-id="${r.id}">Edit</button><button class="linkbtn dng" data-action="rw-del" data-id="${r.id}">Delete</button></div>
@@ -4964,10 +4967,10 @@
     const t = data.timer; if (!t || !(t.roundBreak || t.emergency)) return;
     t.skipBrk = true; backToStudy(); toast('Break skipped. Your round counts and the next one has started');
   }
-  function takeRoundBreak(opt) {
+  function takeRoundBreak(opt, len) {
     if (data.timer) stopTimer(true, { quiet: true });
     if (opt && typeof opt === 'object') startTimer({ type: opt.type, topic: opt.topic, mode: 'countdown', minutes: opt.minutes, roundBreak: true }); // a break with an activity (meal, meditation, your own)
-    else startTimer({ type: 'break', topic: opt === true ? 'Active break' : 'Break', mode: 'countdown', minutes: 10, roundBreak: true, active: opt === true });
+    else startTimer({ type: 'break', topic: opt === true ? 'Active break' : 'Break', mode: 'countdown', minutes: len || 10, roundBreak: true, active: opt === true });
     render();
   }
   // ---- break picker: after a round you choose what kind of break you are taking
@@ -5000,16 +5003,36 @@
     r.snooze = Date.now() + 600000;
     if (!early && data.settings.sound !== false) ting();
     let sel = 0;
+    const bankMin = Math.floor(rs.bank / 60), allowM = Math.round(rs.allow / 60);
+    const lens = acts.map((x) => (rs.bankOn && x.kind !== 'cat') ? Math.min(10, Math.max(5, bankMin)) : x.len);
     const title = rs.bankOn ? 'Take a break' : early ? `Round ${rs.k}: take the break now?` : `${rs.k === 1 ? '1 hour' : 'Round ' + rs.k} of study done`;
     const nx = roundPts(rs.k + 1);
     const intro = rs.bankOn ? `Break bank: <b>${Math.floor(rs.bank / 60)} min</b>. Be back within <b>${Math.round(rs.allow / 60)} min</b> to keep your chain${rs.k < 2 ? ' (it starts once you finish Round 1)' : ''}. Pick how you want to recharge.` : `You have studied <b>${short(rs.acc)}</b> this round. ${early ? (rs.acc >= ROUND_EARLY ? 'Taking the break now <b>counts it as a full round</b>. ' : 'Taking the break now keeps your minutes if you are back within 15 minutes. ') : ''}${rs.paid ? `It is already paid${roundPts(rs.k) ? ` (+${roundPts(rs.k)})` : ''}. ` : ''}Pick how you want to recharge.`;
     const start = () => {
       const a = acts[sel]; closeModal();
       if (early && !rs.bankOn && data.timer && isStudyTimer(data.timer)) data.timer.earlyBrk = true; // 'break now' before the full hour: the minutes count as the round
-      if (a.kind === 'plain') takeRoundBreak(false); else if (a.kind === 'active') takeRoundBreak(true); else takeRoundBreak({ type: a.cat.id, topic: a.cat.name, minutes: a.len });
+      const L = lens[sel];
+      if (a.kind === 'plain') takeRoundBreak(false, L); else if (a.kind === 'active') takeRoundBreak(true, L); else takeRoundBreak({ type: a.cat.id, topic: a.cat.name, minutes: L });
+    };
+    const maxLen = (x) => (x.kind === 'cat' ? 30 : 60);
+    // v94: length, what it does to the bank, and one simple timeline
+    const bankDet = (a, L, now, end) => {
+      const free = !!a.long, shortBrk = L < 8; let cls = 'ok', txt;
+      if (free) txt = '🆓 bank not used';
+      else if (shortBrk) txt = 'bank untouched (under 8 min)';
+      else if (L <= bankMin) txt = `🏦 bank ${bankMin} → ${bankMin - L} min`;
+      else if (L <= allowM) { cls = 'warn'; txt = `🏦 bank ${bankMin} → 0 · uses ${L - bankMin} min of grace`; }
+      else { cls = 'bad'; txt = rs.k >= 2 ? '⚠ chain would end' : 'no chain yet'; if (rs.k < 2) cls = 'ok'; }
+      const dlm = now + (free ? Math.max(ROUND_EM_MAX, rs.allow) : rs.allow) * 1000, cush = Math.round((dlm - end) / 60000);
+      const quick = [5, 10].concat(bankMin >= 5 && bankMin !== 5 && bankMin !== 10 && !free ? [bankMin] : []).filter((q) => q <= maxLen(a));
+      return `<div class="bk-len"><button type="button" data-bklen="-5" aria-label="5 minutes shorter">−</button><b>${L} min</b><button type="button" data-bklen="5" aria-label="5 minutes longer">+</button>
+          <span class="bk-q">${quick.map((q) => `<button type="button" class="${q === L ? 'on' : ''}" data-bkset="${q}">${q === bankMin && q !== 5 && q !== 10 ? 'All bank · ' + q : q}</button>`).join('')}</span></div>
+        <div class="bk-chips"><span>⭐ ${a.pts ? '+' + a.pts + ' points' : 'no reward'}</span><span class="${cls}">${txt}</span></div>
+        <div class="bk-tl"><div><i class="a"></i><b>${hhmm(now)}</b>now</div><u class="a"></u><div><i class="a"></i><b>${hhmm(end)}</b>break ends</div><u></u><div><i class="g"></i><b>${hhmm(dlm)}</b>back by</div></div>
+        <div class="bk-cush ${cush < 0 ? 'bad' : ''}">${cush > 0 ? `${cush} min of cushion after the break` : cush === 0 ? 'back right when it ends' : 'longer than your allowance'}</div>`;
     };
     const draw = () => {
-      const a = acts[sel], now = Date.now(), end = now + a.len * 60000, dl = (rs.lastEn || now) + (rs.bankOn ? (a.long ? Math.max(ROUND_EM_MAX, rs.allow) : rs.allow) : (a.long ? ROUND_EM_MAX : ROUND_RET)) * 1000;
+      const a = acts[sel], L = lens[sel], now = Date.now(), end = now + L * 60000, dl = (rs.lastEn || now) + (rs.bankOn ? (a.long ? Math.max(ROUND_EM_MAX, rs.allow) : rs.allow) : (a.long ? ROUND_EM_MAX : ROUND_RET)) * 1000;
       const extra = [];
       if (t && !early) extra.push(['keep', 'Keep going: finish this block first']);
       if (t && early) extra.push(['keep', 'Keep studying']);
@@ -5024,13 +5047,15 @@
           <div class="bk-det">
             <h4>${esc(a.icon)} ${esc(a.name)}</h4>
             <div class="bk-s">${esc(a.note)}</div>
-            <div class="bk-chips"><span>⏱ ${a.len} min</span><span>⭐ ${a.pts ? '+' + a.pts + ' points' : 'no reward'}</span><span>🔗 chain kept</span></div>
-            <div class="bk-tl"><div><i class="a"></i><b>${hhmm(now)}</b>break starts</div><u class="a"></u><div><i class="a"></i><b>${hhmm(end)}</b>break ends</div><u></u><div><i class="g"></i><b>${hhmm(dl)}</b>back by</div><u></u><div><i class="g"></i><b>${rs.bankOn ? (roundPts(rs.k) ? '+' + roundPts(rs.k) : '–') : (nx ? '+' + nx : '–')}</b>round ${rs.bankOn ? rs.k : rs.k + 1}</div></div>
+            ${rs.bankOn ? bankDet(a, L, now, end) : `<div class="bk-chips"><span>⏱ ${a.len} min</span><span>⭐ ${a.pts ? '+' + a.pts + ' points' : 'no reward'}</span><span>🔗 chain kept</span></div>
+            <div class="bk-tl"><div><i class="a"></i><b>${hhmm(now)}</b>break starts</div><u class="a"></u><div><i class="a"></i><b>${hhmm(end)}</b>break ends</div><u></u><div><i class="g"></i><b>${hhmm(dl)}</b>back by</div><u></u><div><i class="g"></i><b>${nx ? '+' + nx : '–'}</b>round ${rs.k + 1}</div></div>`}
           </div>
-          <button type="button" class="btn primary bk-go" data-bkgo="1">Start ${esc(a.kind === 'plain' ? a.len + ' min break' : a.name.toLowerCase())}${a.kind === 'plain' ? '' : ' · ' + a.len + ' min'}</button>
+          <button type="button" class="btn primary bk-go" data-bkgo="1">Start ${esc(a.kind === 'plain' ? L + ' min break' : a.name.toLowerCase())}${a.kind === 'plain' ? '' : ' · ' + L + ' min'}</button>
           <div class="bk-more">${extra.map(([k, l, c]) => `<button type="button" class="${c || ''}" data-bkx="${k}">${esc(l)}</button>`).join('')}</div>
         </div></div>`;
       $$('[data-bk]').forEach((el) => { el.onclick = () => { sel = +el.dataset.bk; draw(); }; });
+      $$('[data-bklen]').forEach((el) => { el.onclick = () => { lens[sel] = Math.min(maxLen(acts[sel]), Math.max(5, lens[sel] + +el.dataset.bklen)); draw(); }; });
+      $$('[data-bkset]').forEach((el) => { el.onclick = () => { lens[sel] = Math.min(maxLen(acts[sel]), Math.max(5, +el.dataset.bkset)); draw(); }; });
       $('[data-bkgo]').onclick = start;
       $$('[data-bkx]').forEach((el) => { el.onclick = () => {
         const k = el.dataset.bkx; closeModal();
@@ -5341,6 +5366,7 @@
     'shop-more': () => { ui.shop.more = !ui.shop.more; render(); },
     'rw-pick': (el) => { const i = $('#rw-icon'); if (i) { i.value = el.dataset.e; rwIconPrev(); } },
     'rw-add': () => rewardModal(null),
+    'rw-note': (el) => { const r = live(data.rewards).find((x) => x.id === el.dataset.id); if (r) choiceModal(`${r.name}: why this price`, `<p style="line-height:1.55;white-space:pre-wrap">${esc(r.note || '')}</p>`, [{ label: 'Close' }, { label: 'Edit', cls: 'primary', fn: () => rewardModal(r) }]); },
     'rw-edit': (el) => { const r = live(data.rewards).find((x) => x.id === el.dataset.id); if (r) rewardModal(r); },
     'rw-del': (el) => { const r = live(data.rewards).find((x) => x.id === el.dataset.id); if (r) { ptLog(`Deleted reward "${r.name}"`); softDelete(r, `Deleted reward "${r.name}"`); } },
     'rw-suggest': () => {
