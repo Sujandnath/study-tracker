@@ -2391,8 +2391,10 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 97, APP_DATE = '2 Dec 2026';
+  const APP_VERSION = 99, APP_DATE = '2 Dec 2026';
   const CHANGELOG = [
+    [99, '3 Dec', 'Weekly boss: finishing the study hours no longer shows 0% health while other goals (days, every subject) are still open. The bar keeps a small sliver and says "Almost dead · N goals left" until the boss is really defeated.'],
+    [98, '3 Dec', 'Chain fixes. A shower or meal that is running right now now protects the chain (it showed Round 1 while you were still in the shower). A meal followed by a normal break no longer breaks the chain: the meal time is free and only the break after it comes out of the bank.'],
     [97, '2 Dec', 'A change to a point value now counts only from the moment you make it. Days that are already over keep the values they had, and today\'s study minutes are paid at the old rate up to the change and the new rate after it. Other bonuses and penalties on today use the new value. Reset to defaults is dated too. Changes made before this version have no date, so they are treated as always having applied.'],
     [96, '2 Dec', 'Your session comments now show up where you plan: every topic row (Topics page, Main topics and the history list) shows a 💬 count and the latest comment, with "Show all notes" to open the full list with dates. Timetable blocks (list and timeline) show a 💬 badge; tap it in the list, or open the block, to read the notes. Links in comments are clickable and open in a new tab.'],
     [95, '2 Dec', 'Rewards: a "Why this price?" note on every reward (write it in Edit; a small ⓘ on the card opens it). Break picker: you choose the break length (− / + in 5 minute steps, quick 5 / 10 / all bank), a live line shows what it does to the bank (or "bank not used" for a meal, shower or other rewarded activity) and warns if it would use grace or end the chain, and the timeline is now just now / break ends / back by with the cushion.'],
@@ -3893,6 +3895,7 @@
     const b = bossAt(c, info, td), lastWs = addDays(ws, -7), li = c.weeks[lastWs];
     const left = daysBetween(td, addDays(ws, 6)), idx = 7 - left, hp = Math.max(0, 100 - b.hrs / info.target * 100), perDay = left > 0 ? Math.max(0, info.target - b.hrs) / left : 0;
     const paceFrac = (idx + 1) / 7, ahead = b.hrs - info.target * paceFrac, locked = b.hrs >= 3600;
+    const goalsLeft = [b.hOk, b.dOk, c.subs.length ? b.sOk : true].filter((x) => !x).length, hpShow = !b.win && goalsLeft ? Math.max(hp, 6) : hp; // the hours alone do not kill the boss: a sliver stays until every goal is done
     const row = (ok, text) => `<div class="bs-row ${ok ? 'ok' : ''}"><span>${ok ? '✓' : '○'}</span>${text}</div>`;
     const tiers = Object.entries(BOSS_TIERS).map(([k, [lab]]) => { const x = bossSet(c, ws, info.level, k, info.rematch);
       return `<button class="bs-tier ${info.tier === k ? 'on' : ''}" ${locked ? 'disabled' : ''} data-action="boss-tier" data-t="${k}"><b>${lab}</b><span>${short(x.target)}</span><em>+${x.reward}</em></button>`; }).join('');
@@ -3902,7 +3905,7 @@
       <h2>⚔️ Weekly boss <small>Level ${info.level} · +${info.reward}</small></h2>
       ${(() => { const a = bossArt(info.look.idx, info.level, b.win); return `<div class="bs-name ${b.win ? 'bs-dead' : ''}"><div class="bs-panel" style="background:${a.bg}">${a.svg}</div><div class="bs-info"><div class="bs-nm"><b>${esc(a.name)}</b>${locked ? `<span class="bs-tc t-${info.tier}">${BOSS_TIERS[info.tier][0]}</span>` : ''}</div>${info.rematch ? '<span class="bs-rm">REMATCH ×1.5</span>' : ''}<div class="bs-taunt">“${esc(a.flavour)}”</div><div class="note">${BOSS_TIERS[info.tier][0]} · ${info.hist ? `+${Math.round(info.up * 100)}% on your 2-week average` : 'starting target (no recent weeks to average yet)'}</div></div></div>`; })()}
       ${locked ? '' : `<div class="bs-tiers" title="Pick this week's difficulty">${tiers}</div><div class="note" style="margin:-4px 0 10px">Pick your difficulty. It locks in once you study an hour this week.</div>`}
-      <div class="bs-hp" title="Boss health"><i style="width:${hp}%"></i><u style="left:${Math.max(0, Math.min(100, 100 - paceFrac * 100))}%" title="Where you should be today"></u><span>${b.win ? 'Defeated' : Math.round(hp) + '% health left'}</span></div>
+      <div class="bs-hp" title="Boss health"><i style="width:${hpShow}%"></i><u style="left:${Math.max(0, Math.min(100, 100 - paceFrac * 100))}%" title="Where you should be today"></u><span>${b.win ? 'Defeated' : hp <= 0 ? `Almost dead · ${goalsLeft} ${goalsLeft === 1 ? 'goal' : 'goals'} left` : Math.round(hp) + '% health left'}</span></div>
       ${b.win ? '' : `<div class="note bs-pace">${ahead >= 0 ? `Ahead of pace by <b>${short(Math.round(ahead))}</b>` : `Behind pace by <b>${short(Math.round(-ahead))}</b>`} · the line shows where you should be today</div>`}
       ${row(b.hOk, `Study <b>${short(b.hrs)}</b> of <b>${short(info.target)}</b>`)}
       ${row(b.dOk, `Study 1h+ on <b>${Math.min(b.days, BOSS_DAYS)}</b> of ${BOSS_DAYS} days`)}
@@ -4780,7 +4783,8 @@
     const ems = sessList.filter((s) => s.emergency).map((s) => s.start);
     if (tmLive && tmLive.emergency) ems.push(tmLive.startWall);
     const rcat = new Set(live(data.categories).filter((c) => c.earn && c.earn.pts > 0 && c.kind === 'neutral').map((c) => c.id));
-    const rts = sessList.filter((s) => rcat.has(s.type) && !s.emergency && s.seconds >= 60).map((s) => s.start);
+    const rts = sessList.filter((s) => rcat.has(s.type) && !s.emergency && s.seconds >= 60).map((s) => ({ t0: s.start, sec: s.seconds }));
+    if (tmLive && rcat.has(tmLive.type) && !tmLive.emergency && elapsedMs(tmLive) >= 60000) rts.push({ t0: tmLive.startWall, sec: Math.round(elapsedMs(tmLive) / 1000) }); // a shower or meal that is running right now counts too
     const crs = live(data.redemptions).filter((r) => r.chainRestore).map((r) => r.after), cbAt = (l) => crs.some((c) => Math.abs(c - l) <= 120000);
     let parts = [], k = 1, acc = 0, last = null, closed = null, emN = 0, maxK = 1, doneN = 0, bank = 0, rstart = null; const events = [], log = [];
     const rowRound = (how, pts, en) => log.push({ t: 'round', k, st: rstart !== null ? rstart : last, en: en === undefined ? last : en, min: acc, how, pts: pts === undefined ? roundPts(k) : pts });
@@ -4793,12 +4797,15 @@
           const allow = allowSec(bank);
           const nIn = ems.filter(inGap).length, nEm = Math.min(Math.max(nIn, x.eb ? 1 : 0), ROUND_EM_N - emN); // emergency breaks taken in this gap (two in a row count as two)
           const em = nEm >= 1 && gap <= (nIn ? nEm * emGap(emN) : emMax(emN));
-          const rt = !em && gap <= ROUND_EM_MAX && rts.some(inGap); // a logged shower or meal: its own allowance, the bank is not touched
+          const rtIn = em ? [] : rts.filter((r) => inGap(r.t0)), rtSec = Math.min(ROUND_EM_MAX, rtIn.reduce((n, r) => n + r.sec, 0));
+          const rt = rtIn.length > 0 && gap <= ROUND_EM_MAX; // a logged shower or meal: its own allowance, the bank is not touched
+          const eff = rtIn.length ? Math.max(0, gap - rtSec) : gap; // a meal plus a break after it: the meal is free, only the rest is a break
           const cb = !em && !rt && k >= 2 && gap <= CHAIN_WIN && cbAt(last);
           if (em) emN += nEm;
           else if (rt) { /* free */ }
-          else if (gap <= allow || cb) bank = Math.max(0, bank - gap);
-          else { if (k >= 2) { log.push({ t: 'end', k: k - 1, why: 'late', last, at: x.st, gapMin: Math.round(gap / 60), lim: Math.round(allow / 60), restorable: gap <= CHAIN_WIN }); } reset(); }
+          else if (eff < ROUND_BRK) { /* what is left after the meal or shower is too short to count */ }
+          else if (eff <= allow || cb) bank = Math.max(0, bank - eff);
+          else { if (k >= 2) { log.push({ t: 'end', k: k - 1, why: 'late', last, at: x.st, gapMin: Math.round(eff / 60), lim: Math.round(allow / 60), restorable: gap <= CHAIN_WIN }); } reset(); }
         }
       }
       maxK = Math.max(maxK, k);
@@ -4821,15 +4828,16 @@
     let late = null, bankLeft = bank, emSec = 0;
     if (last !== null && !(tmLive && kindOf(tmLive.type) === 'study')) {
       const away = (Date.now() - last) / 1000, allowNow = allowSec(bank);
-      const rtNow = away <= ROUND_EM_MAX && rts.some((t0) => t0 >= last - 120000), cbNow = k >= 2 && away <= CHAIN_WIN && cbAt(last), emRun = emNowTest(ems, last);
+      const rtIn = rts.filter((r) => r.t0 >= last - 120000), awayX = rtIn.length ? Math.max(0, away - Math.min(ROUND_EM_MAX, rtIn.reduce((n, r) => n + r.sec, 0))) : away; // time away without the meal or shower
+      const rtNow = rtIn.length > 0 && away <= ROUND_EM_MAX, cbNow = k >= 2 && away <= CHAIN_WIN && cbAt(last), emRun = emNowTest(ems, last);
       const canEm = emN < ROUND_EM_N && away <= emMax(emN);
-      bankLeft = rtNow || ems.some((t0) => t0 >= last - 120000) || away < ROUND_BRK ? bank : Math.max(0, bank - away); // same as when you come back: a break of 8+ minutes comes out of the bank in full // a shower, meal or emergency break does not use the bank
+      bankLeft = rtNow || ems.some((t0) => t0 >= last - 120000) || awayX < ROUND_BRK ? bank : Math.max(0, bank - awayX); // same as when you come back: a break of 8+ minutes comes out of the bank in full // a shower, meal or emergency break does not use the bank
       const nRun = Math.min(ems.filter((t0) => t0 >= last - 120000).length, ROUND_EM_N - emN);
       if (nRun >= 1 && emRun && away <= nRun * emGap(emN)) { emSec = nRun * emGap(emN); emN += nRun; }
-      else if (away >= ROUND_BRK && away > allowNow && !rtNow && !cbNow) {
+      else if (awayX >= ROUND_BRK && awayX > allowNow && !rtNow && !cbNow) {
         if (k >= 2) {
-          log.push({ t: 'end', k: k - 1, why: 'late', last, at: Date.now(), gapMin: Math.round(away / 60), lim: Math.round(allowNow / 60), restorable: true, now: true });
-          if (away <= allowNow + LATE_ASK_WIN) late = { k: k - 1, acc, last, canEm, canBuy: true, gapMin: Math.round(away / 60), lim: Math.round(allowNow / 60) };
+          log.push({ t: 'end', k: k - 1, why: 'late', last, at: Date.now(), gapMin: Math.round(awayX / 60), lim: Math.round(allowNow / 60), restorable: true, now: true });
+          if (awayX <= allowNow + LATE_ASK_WIN) late = { k: k - 1, acc, last, canEm, canBuy: true, gapMin: Math.round(awayX / 60), lim: Math.round(allowNow / 60) };
         }
         reset(); bankLeft = 0;
       }
