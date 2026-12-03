@@ -2391,8 +2391,9 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 99, APP_DATE = '2 Dec 2026';
+  const APP_VERSION = 100, APP_DATE = '2 Dec 2026';
   const CHANGELOG = [
+    [100, '3 Dec', 'Missed topics is now Tomorrow\'s topics. Drag a block from the timeline onto the card (or tap a block and press Save for tomorrow) and it moves off today into the list, with its topic and length. + Timeline puts it back on the day you are planning. Missed blocks still show up in the same list. A block you already studied cannot be moved.'],
     [99, '3 Dec', 'Weekly boss: finishing the study hours no longer shows 0% health while other goals (days, every subject) are still open. The bar keeps a small sliver and says "Almost dead · N goals left" until the boss is really defeated.'],
     [98, '3 Dec', 'Chain fixes. A shower or meal that is running right now now protects the chain (it showed Round 1 while you were still in the shower). A meal followed by a normal break no longer breaks the chain: the meal time is free and only the break after it comes out of the bank.'],
     [97, '2 Dec', 'A change to a point value now counts only from the moment you make it. Days that are already over keep the values they had, and today\'s study minutes are paid at the old rate up to the change and the new rate after it. Other bonuses and penalties on today use the new value. Reset to defaults is dated too. Changes made before this version have no date, so they are treated as always having applied.'],
@@ -2969,19 +2970,36 @@
     keys.forEach((k) => { if (on) h[k] = Date.now(); else delete h[k]; });
     data.settings.missedHidden = h; touch(data.settings); persist(true); render();
   }
+  // blocks dragged off the timeline to wait for another day (kept in the settings record so they sync)
+  const parkedItems = () => (data.settings.parked || []).filter((x) => x && !x.deleted);
+  function setParked(arr) { data.settings.parked = arr; touch(data.settings); persist(true); render(); }
+  function parkBlock(date, id) {
+    const plan = resolvePlan(date), b = plan.blocks.find((x) => x.id === id); if (!b) return false;
+    if (blockActual(date, id) > 0) { toast('You already studied this block, so it stays on the timeline'); render(); return false; }
+    const item = { id: uid(), topic: b.topic || defaultLabel(b.type), type: b.type, priority: b.priority, dur: blockDur(b), from: date, at: Date.now() };
+    const before = clone(b);
+    data.settings.parked = parkedItems().concat([item]); touch(data.settings);
+    savePlan(date, (next) => { next.blocks = next.blocks.filter((x) => x.id !== id); });
+    toast(`${item.topic} moved to Tomorrow's topics`, () => { data.settings.parked = parkedItems().filter((x) => x.id !== item.id); touch(data.settings); savePlan(date, (next) => { next.blocks.push(before); }); });
+    return true;
+  }
   function missedCard() {
-    const list = missedBlocks(), open = ui.ms.open, shown = ui.ms.all ? list : list.slice(0, 15);
-    const row = (m, i) => `<li>
+    const pk = parkedItems().slice().sort((a, b) => b.at - a.at), miss = missedBlocks(), list = pk.map((x) => ({ pk: x })).concat(miss), open = ui.ms.open, shown = ui.ms.all ? list : list.slice(0, 15);
+    const row = (m, i) => m.pk ? `<li>
+      <div class="ms-when"><b>Parked</b><span>${fmtShort(m.pk.from)}</span></div>
+      <div class="ms-main"><span class="dot" style="background:${cat(m.pk.type).color}"></span><span class="ms-nm">${esc(m.pk.topic)}</span> <small>${fmtDur(m.pk.dur)}</small></div>
+      <span class="ib-add"><button class="btn sm primary" data-action="pk-add" data-id="${m.pk.id}">+ Timeline</button><button class="imp-x" data-action="pk-del" data-id="${m.pk.id}" aria-label="Remove from list" title="Remove from list">×</button></span>
+    </li>` : `<li>
       <div class="ms-when"><b>${fmtShort(m.date)}</b><span>${parseYmd(m.date).toLocaleDateString('en-IN', { weekday: 'short' })}</span></div>
       <div class="ms-main"><span class="dot" style="background:${cat(m.b.type).color}"></span><span class="ms-nm">${esc(m.b.topic)}</span> <small>${m.b.start}–${m.b.end} · ${fmtDur(blockDur(m.b))}</small></div>
       <span class="ib-add"><button class="btn sm primary" data-action="ms-add" data-k="${esc(m.key)}">+ Timeline</button><button class="imp-x" data-action="ms-hide" data-k="${esc(m.key)}" aria-label="Remove from list" title="Remove from list">×</button></span>
     </li>`;
     return `<div class="card ms">
-      <div class="ib-head"><h2 class="ms-title">Missed topics${list.length ? ` <span class="ms-n">${list.length}</span>` : ''}</h2><button class="btn sm" data-action="ms-toggle">${open ? 'Hide' : 'Show'}</button></div>
-      ${!open ? `<p class="note ib-sum">${list.length ? `${list.length} missed ${list.length === 1 ? 'block' : 'blocks'}` : 'Nothing missed'}</p>`
+      <div class="ib-head"><h2 class="ms-title">Tomorrow's topics${list.length ? ` <span class="ms-n">${list.length}</span>` : ''}</h2><button class="btn sm" data-action="ms-toggle">${open ? 'Hide' : 'Show'}</button></div>
+      ${!open ? `<p class="note ib-sum">${list.length ? `${list.length} ${list.length === 1 ? 'topic' : 'topics'} waiting` : 'Nothing waiting'}</p>`
         : list.length ? `<ul class="ms-list">${shown.map(row).join('')}</ul>
           <div class="imp-foot">${list.length > 15 ? `<button class="linkbtn" data-action="ms-more">${ui.ms.all ? 'Show fewer' : `Show all ${list.length}`}</button>` : ''}<button class="linkbtn" data-action="ms-clear">Remove all from list</button></div>`
-        : '<p class="note imp-empty">Blocks you plan but never start will show up here, so nothing slips away.</p>'}
+        : '<p class="note imp-empty">Drag a block here from the timeline to save it for tomorrow. Blocks you plan but never start show up here too, so nothing slips away.</p>'}
     </div>`;
   }
 
@@ -3045,14 +3063,21 @@
     const mins = Math.round(dy / TL_H * 60 / 5) * 5;
     if (drag.rs) { drag.nd = Math.min(1440, Math.max(5, drag.d0 + mins)); drag.ns = drag.s0; drag.el.style.height = Math.max(22, drag.nd / 60 * TL_H) + 'px'; }
     else { drag.ns = Math.min(1435, Math.max(0, drag.s0 + mins)); drag.nd = drag.d0; drag.el.style.top = drag.ns / 60 * TL_H + 'px'; }
+    if (!drag.rs) { // dragging a block onto the "Tomorrow's topics" card saves it for later
+      const under = document.elementFromPoint(e.clientX, e.clientY), card = under && under.closest ? under.closest('.card.ms') : null;
+      drag.over = !!card;
+      document.querySelectorAll('.card.ms').forEach((c) => c.classList.toggle('ms-drop', c === card));
+    }
     const lab = drag.el.querySelector('span');
     if (lab) lab.textContent = `${fromMin(anchorMin() + drag.ns)}–${fromMin(anchorMin() + drag.ns + drag.nd)}`;
   });
   const endDrag = () => {
     if (!drag) return;
     const d = drag; drag = null;
+    document.querySelectorAll('.card.ms.ms-drop').forEach((c) => c.classList.remove('ms-drop'));
     if (!d.moved) return;
     justDragged = true; setTimeout(() => { justDragged = false; }, 120);
+    if (d.over && !d.rs) { parkBlock(d.date, d.id); return; }
     savePlan(d.date, (next) => {
       const b = next.blocks.find((x) => x.id === d.id);
       if (b) { b.start = fromMin(anchorMin() + d.ns); b.end = fromMin(anchorMin() + d.ns + d.nd); }
@@ -3081,6 +3106,7 @@
     if (st.early) btn.push(`<button class="btn" data-action="bs-done" data-id="${id}" data-on="0">Reopen</button>`);
     else if (st.act > 0 && st.key !== 'done' && st.key !== 'skipped') btn.push(`<button class="btn" data-action="bs-done" data-id="${id}" data-on="1">✓ Mark done</button>`);
     btn.push(`<button class="btn" data-action="bs-skip" data-id="${id}">${st.key === 'skipped' ? 'Unskip' : 'Skip'}</button>`);
+    if (!st.act && b.topic && !['break', 'sleep'].includes(kindOf(b.type))) btn.push(`<button class="btn" data-action="bs-park" data-id="${id}">Save for tomorrow</button>`);
     btn.push(`<button class="btn" data-action="bs-edit" data-id="${id}">Edit</button>`);
     $('#modal-root').innerHTML = `
       <div class="overlay" data-action="modal-bg">
@@ -5558,9 +5584,22 @@
     'ms-more': () => { ui.ms.all = !ui.ms.all; render(); },
     'ms-hide': (el) => { const k = el.dataset.k; setMissedHidden([k], true); toast('Removed from the list', () => setMissedHidden([k], false)); },
     'ms-clear': () => {
-      const keys = missedBlocks().map((m) => m.key);
-      if (keys.length && confirm(`Remove all ${keys.length} missed blocks from this list?`)) { setMissedHidden(keys, true); toast('List cleared', () => setMissedHidden(keys, false)); }
+      const keys = missedBlocks().map((m) => m.key), pk = parkedItems(), n = keys.length + pk.length;
+      if (n && confirm(`Remove all ${n} blocks from this list?`)) {
+        data.settings.parked = []; setMissedHidden(keys, true);
+        toast('List cleared', () => { data.settings.parked = pk; setMissedHidden(keys, false); });
+      }
     },
+    'pk-add': (el) => {
+      const it = parkedItems().find((x) => x.id === el.dataset.id); if (!it) return;
+      const blk = addBlock(ttDate(), { topic: it.topic, type: it.type, priority: it.priority, minutes: it.dur }, true);
+      if (!blk) { toast('No room left on this day'); return; }
+      const date = ttDate(), all = parkedItems();
+      setParked(all.filter((x) => x.id !== it.id));
+      toast(`Added ${it.topic}, ${blk.start}–${blk.end}`, () => { savePlan(date, (next) => { next.blocks = next.blocks.filter((x) => x.id !== blk.id); }); setParked(all); });
+    },
+    'pk-del': (el) => { const all = parkedItems(), it = all.find((x) => x.id === el.dataset.id); if (!it) return; setParked(all.filter((x) => x.id !== it.id)); toast('Removed from the list', () => setParked(all)); },
+    'bs-park': (el) => { closeModal(); parkBlock(ttDate(), el.dataset.id); },
     'ms-add': (el) => {
       const m = missedBlocks().find((x) => x.key === el.dataset.k); if (!m) return;
       const blk = addBlock(ttDate(), { topic: m.b.topic, type: m.b.type, priority: m.b.priority, minutes: blockDur(m.b) }, true);

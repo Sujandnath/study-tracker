@@ -1283,3 +1283,6 @@ html:has(body.focus-lock), body.focus-lock, body.focus-lock #main { overflow: hi
 .tb-nt { position: absolute; right: 6px; bottom: 4px; font-style: normal; font-size: 10.5px; font-weight: 700; background: #fff8d6; color: #92750a; border-radius: 99px; padding: 0 6px; }
 .imp-meta .nt-tag { margin-left: 6px; }
 .tb-nt { pointer-events: none; }
+
+/* v100: drop target while dragging a block onto Tomorrow's topics */
+.card.ms.ms-drop { outline: 2px dashed var(--blue); outline-offset: -2px; background: #eff6ff; }
