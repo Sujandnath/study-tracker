@@ -169,7 +169,7 @@
     d = d && typeof d === 'object' ? d : base;
     d.version = 1;
     d.deviceId = d.deviceId || base.deviceId;
-    for (const k of ['topics', 'subjects', 'rewards', 'redemptions', 'pauses', 'pointsLog', 'loans', 'repayments', 'presets', 'sessions', 'templates', 'quotes']) if (!Array.isArray(d[k])) d[k] = base[k] || [];
+    for (const k of ['topics', 'subjects', 'rewards', 'redemptions', 'pauses', 'pointsLog', 'loans', 'repayments', 'presets', 'sessions', 'templates', 'quotes', 'habits']) if (!Array.isArray(d[k])) d[k] = base[k] || [];
     if (!d.plans || typeof d.plans !== 'object' || Array.isArray(d.plans)) d.plans = {};
     if (!Array.isArray(d.categories)) d.categories = [];
     BUILTIN_CATS.forEach((b) => { if (!d.categories.some((x) => x.id === b.id)) d.categories.push({ ...b, updatedAt: 0 }); });
@@ -250,6 +250,7 @@
     }
     out.templates = mergeById(out.templates, inc.templates);
     out.quotes = mergeById(out.quotes, inc.quotes);
+    out.habits = mergeById(out.habits, inc.habits);
     if ((inc.important.titleAt || 0) > (out.important.titleAt || 0)) { out.important.title = inc.important.title; out.important.titleAt = inc.important.titleAt; }
     out.important.items = mergeById(out.important.items, inc.important.items);
     for (const k of ['rest', 'checkins']) {
@@ -273,7 +274,7 @@
     page: 'today',
     date: todayStr(),
     tt: { date: null, view: (() => { try { return localStorage.getItem('st-tt-view') === 'list' ? 'list' : 'timeline'; } catch (e) { return 'timeline'; } })(), scope: 'onward', scrollNow: false, sugg: null },
-    jr: { q: '', month: 'all', tab: 'entries' }, jrUnlocked: false, jrFails: 0, jrUntil: 0, shop: { cat: 'all', sort: 'ready', more: false },
+    hb: { sel: null }, jr: { q: '', month: 'all', tab: 'entries' }, jrUnlocked: false, jrFails: 0, jrUntil: 0, shop: { cat: 'all', sort: 'ready', more: false },
     donut: { mode: 'type', sel: null },
     imp: { text: false, q: '', res: [] },
     nt: {},
@@ -439,7 +440,7 @@
     const text = f.truncated ? await (await fetch(f.raw_url)).text() : f.content;
     try { return JSON.parse(text); } catch { return null; }
   }
-  const syncPayload = (d) => JSON.stringify({ version: 1, topics: d.topics, subjects: d.subjects, rewards: d.rewards, redemptions: d.redemptions, pauses: d.pauses, pointsCfg: d.pointsCfg, pointsLog: d.pointsLog, loans: d.loans, repayments: d.repayments, presets: d.presets, sessions: d.sessions, journal: d.journal, important: d.important, rest: d.rest, checkins: d.checkins, plans: d.plans, templates: d.templates, quotes: d.quotes, categories: d.categories, timer: d.timer || null, timerUpdatedAt: d.timerUpdatedAt || 0, settings: d.settings });
+  const syncPayload = (d) => JSON.stringify({ version: 1, topics: d.topics, subjects: d.subjects, rewards: d.rewards, redemptions: d.redemptions, pauses: d.pauses, pointsCfg: d.pointsCfg, pointsLog: d.pointsLog, loans: d.loans, repayments: d.repayments, presets: d.presets, sessions: d.sessions, journal: d.journal, important: d.important, rest: d.rest, checkins: d.checkins, plans: d.plans, templates: d.templates, quotes: d.quotes, habits: d.habits, categories: d.categories, timer: d.timer || null, timerUpdatedAt: d.timerUpdatedAt || 0, settings: d.settings });
 
   async function runSync() {
     if (!sync.token) return;
@@ -2391,8 +2392,10 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 100, APP_DATE = '2 Dec 2026';
+  const APP_VERSION = 102, APP_DATE = '2 Dec 2026';
   const CHANGELOG = [
+    [102, '4 Dec', 'New Habits page (PC only, under Journal). Add habits with an icon, a cue and the days they apply to. Tick each one on the list, or on the day squares of its 6-month map. Each habit shows its streak, best streak, last 30 days, total ticks and your best weekdays. A rest day never breaks a streak, and a banner warns you not to miss twice. Habits are tracked only; they do not earn points. They sync with your other devices.'],
+    [101, '3 Dec', 'A workout between rounds is free for up to 1 hour: that time never comes out of the break bank and does not break the chain. Anything beyond the hour (or any other break around it) is charged to the bank as usual. The workout must be at least 5 minutes, and the quick 10 minute active break is not included.'],
     [100, '3 Dec', 'Missed topics is now Tomorrow\'s topics. Drag a block from the timeline onto the card (or tap a block and press Save for tomorrow) and it moves off today into the list, with its topic and length. + Timeline puts it back on the day you are planning. Missed blocks still show up in the same list. A block you already studied cannot be moved.'],
     [99, '3 Dec', 'Weekly boss: finishing the study hours no longer shows 0% health while other goals (days, every subject) are still open. The bar keeps a small sliver and says "Almost dead · N goals left" until the boss is really defeated.'],
     [98, '3 Dec', 'Chain fixes. A shower or meal that is running right now now protects the chain (it showed Round 1 while you were still in the shower). A meal followed by a normal break no longer breaks the chain: the meal time is free and only the break after it comes out of the bank.'],
@@ -3615,6 +3618,87 @@
     }).join('') : `<div class="card"><div class="empty"><b>${all.length ? 'No entries match' : 'No journal entries yet'}</b>${all.length ? 'Try a different word or month.' : 'Write in the Journal box on the Today page, or press New entry.'}</div></div>`;
     return { html, count };
   }
+  // ---------- habits (PC only): tick a habit each day, see its streak and its story ----------
+  const HB_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], HB_ORDER = [1, 2, 3, 4, 5, 6, 0];
+  const HB_IDEAS = [['🌅', 'Wake before 6:00', 'After my alarm'], ['🏋️', 'Workout 30 min', 'After lunch'], ['📖', 'Read 20 pages', 'After dinner'], ['📵', 'No phone first hour', ''], ['🧘', 'Meditate 10 min', ''], ['📝', "Revise yesterday's notes", 'After dinner']];
+  const habitsLive = () => live(data.habits).slice().sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  const hbDays = (h) => (Array.isArray(h.days) && h.days.length ? h.days : [0, 1, 2, 3, 4, 5, 6]);
+  const hbSched = (h, d) => d >= (h.start || '0000-00-00') && hbDays(h).includes(parseYmd(d).getDay());
+  function hbStats(h) {
+    const today = todayStr(), ticks = h.ticks || {}, start = h.start || today;
+    let streak = 0, d = ticks[today] ? today : addDays(today, -1);
+    for (let i = 0; i < 4000 && d >= start; i++, d = addDays(d, -1)) { if (!hbSched(h, d)) continue; if (ticks[d]) streak++; else break; }
+    let best = 0, run = 0;
+    for (let x = start, n = 0; x <= today && n < 4000; x = addDays(x, 1), n++) { if (!hbSched(h, x)) continue; if (ticks[x]) { run++; best = Math.max(best, run); } else if (x !== today) run = 0; }
+    let s30 = 0, k30 = 0; const wd = HB_DAYS.map(() => ({ s: 0, k: 0 }));
+    for (let i = 0; i < 180; i++) {
+      const x = addDays(today, -i); if (!hbSched(h, x) || (x === today && !ticks[x])) continue;
+      const w = parseYmd(x).getDay(); wd[w].s++; if (ticks[x]) wd[w].k++;
+      if (i < 30) { s30++; if (ticks[x]) k30++; }
+    }
+    return { streak, best, total: Object.keys(ticks).length, rate: s30 ? Math.round(k30 / s30 * 100) : 0, wd, doneToday: !!ticks[today] };
+  }
+  function habitDetail(h) {
+    const st = hbStats(h), today = todayStr(), ticks = h.ticks || {}, yest = addDays(today, -1);
+    const days = hbDays(h).length === 7 ? 'every day' : HB_ORDER.filter((d) => hbDays(h).includes(d)).map((d) => HB_DAYS[d]).join(' ');
+    // heatmap: 26 weeks, Monday to Sunday down each column
+    const mon = (s) => { const d = parseYmd(s); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return ymd(d); };
+    const first = addDays(mon(today), -25 * 7);
+    let cols = '';
+    for (let w = 0; w < 26; w++) {
+      let col = '';
+      for (let r = 0; r < 7; r++) {
+        const d = addDays(first, w * 7 + r);
+        if (d > today) { col += '<i class="hbc fut"></i>'; continue; }
+        const on = !!ticks[d], sc = hbSched(h, d), cls = on ? 'y' : sc ? 'n' : 'o';
+        col += `<i class="hbc ${cls} ${d === today ? 'td' : ''}" data-action="hb-tick" data-id="${h.id}" data-d="${d}" title="${fmtShort(d)}${on ? ' · done' : sc ? ' · not done' : ' · rest day'}"></i>`;
+      }
+      cols += `<div>${col}</div>`;
+    }
+    const maxPct = Math.max(1, ...st.wd.map((x) => (x.s ? x.k / x.s : 0)));
+    const bars = HB_ORDER.map((d) => { const x = st.wd[d], p = x.s ? x.k / x.s : 0; return `<div class="hb-bw" title="${HB_DAYS[d]}: ${Math.round(p * 100)}%"><i style="height:${Math.max(4, Math.round(p / maxPct * 88))}px"></i><span>${HB_DAYS[d][0]}</span></div>`; }).join('');
+    let note = '';
+    if (hbSched(h, yest) && !ticks[yest] && !ticks[today] && hbSched(h, today)) note = `<div class="hb-warn">⚠ You missed yesterday. Tick it today to avoid missing twice.</div>`;
+    else if (ticks[today]) note = `<div class="hb-warn ok">✓ Done today${st.streak > 1 ? `, ${st.streak} in a row` : ''}.</div>`;
+    return `<div class="card hb-detail">
+      <div class="hb-dh"><div><h2>${esc(h.icon || '✅')} ${esc(h.name)}</h2><p class="note">${h.cue ? esc(h.cue) + ' · ' : ''}${days}</p></div>
+        <div class="hb-acts"><button class="btn ${ticks[today] ? '' : 'primary'}" data-action="hb-tick" data-id="${h.id}" data-d="${today}">${ticks[today] ? '✓ Done today' : 'Tick today'}</button><button class="btn" data-action="hb-edit" data-id="${h.id}">Edit</button></div></div>
+      <div class="hb-k"><div><span class="cap">Streak</span><b>🔥 ${st.streak}</b></div><div><span class="cap">Best</span><b>${st.best}</b></div><div><span class="cap">Last 30 days</span><b>${st.rate}%</b></div><div><span class="cap">Total ticks</span><b>${st.total}</b></div></div>
+      <span class="cap">Last 6 months · click a square to tick or untick that day</span><div class="hb-hm">${cols}</div>
+      <div class="hb-low"><div><span class="cap">Best days</span><div class="hb-bars">${bars}</div></div>${note}</div></div>`;
+  }
+  function pageHabits() {
+    const list = habitsLive();
+    if (!list.length) return `
+      <div class="page-head"><div><h1>Habits</h1><p class="sub">Small things, done daily</p></div><button class="btn primary" data-action="hb-new">+ New habit</button></div>
+      <div class="card hb-empty"><h3>Start with one or two</h3><p class="note">Pick a few to begin. You can rename them or change their days any time.</p>
+        <div class="hb-ideas">${HB_IDEAS.map((x, i) => `<button class="btn" data-action="hb-quick" data-i="${i}">${x[0]} ${esc(x[1])}</button>`).join('')}</div></div>`;
+    if (!ui.hb.sel || !list.some((h) => h.id === ui.hb.sel)) ui.hb.sel = list[0].id;
+    const cur = list.find((h) => h.id === ui.hb.sel), today = todayStr();
+    const due = list.filter((h) => hbSched(h, today)), doneN = due.filter((h) => (h.ticks || {})[today]).length;
+    const rows = list.map((h) => {
+      const st = hbStats(h), sc = hbSched(h, today);
+      return `<div class="hb-li ${h.id === cur.id ? 'on' : ''}" data-action="hb-sel" data-id="${h.id}" role="button" tabindex="0">
+        <button class="hb-ck ${st.doneToday ? 'y' : ''} ${sc ? '' : 'off'}" data-action="hb-tick" data-id="${h.id}" data-d="${today}" aria-label="Tick today" title="${sc ? 'Tick today' : 'Rest day'}">${st.doneToday ? '✓' : ''}</button>
+        <div class="hb-nm"><b>${esc(h.icon || '✅')} ${esc(h.name)}</b><small>🔥 ${st.streak} day${st.streak === 1 ? '' : 's'}</small></div><span class="pill">${st.rate}%</span></div>`;
+    }).join('');
+    return `
+      <div class="page-head"><div><h1>Habits</h1><p class="sub">${due.length ? `${doneN} of ${due.length} done today` : 'Nothing scheduled today'}</p></div><button class="btn primary" data-action="hb-new">+ New habit</button></div>
+      <div class="hb-grid"><div class="card hb-list">${rows}</div>${habitDetail(cur)}</div>`;
+  }
+  function hbDialog(id) {
+    const h = id ? habitsLive().find((x) => x.id === id) : null, days = h ? hbDays(h) : [0, 1, 2, 3, 4, 5, 6];
+    $('#modal-root').innerHTML = `
+      <div class="overlay" data-action="modal-bg"><div class="modal" role="dialog" aria-label="Habit">
+        <h3>${h ? 'Edit habit' : 'New habit'}</h3>
+        <div class="field"><label>Habit</label><div style="display:flex;gap:8px"><input id="hb-icon" value="${esc(h ? h.icon || '' : '')}" placeholder="🙂" maxlength="4" style="width:64px;text-align:center"><input id="hb-name" value="${esc(h ? h.name : '')}" placeholder="Read 20 pages" maxlength="60" style="flex:1"></div></div>
+        <div class="field"><label>Cue: after I… (optional)</label><input id="hb-cue" value="${esc(h ? h.cue || '' : '')}" placeholder="After dinner" maxlength="80"></div>
+        <div class="field"><label>Days</label><div class="hb-dchips">${HB_ORDER.map((d) => `<button type="button" class="dchip ${days.includes(d) ? 'on' : ''}" data-action="hb-day" data-d="${d}">${HB_DAYS[d]}</button>`).join('')}</div></div>
+        <div class="foot wrap"><button class="btn primary" data-action="hb-save" data-id="${h ? h.id : ''}">Save</button>${h ? `<button class="btn danger" data-action="hb-del" data-id="${h.id}">Delete</button>` : ''}<button class="btn" data-action="modal-close">Cancel</button></div>
+      </div></div>`;
+    const n = $('#hb-name'); if (n) n.focus();
+  }
+
   function pageJournal() {
     const months = [...new Set(journalAll().map((e) => e.d.slice(0, 7)))];
     const locked = jrLocked(), v = locked ? { html: '', count: 'Locked' } : journalView(), qt = ui.jr.tab === 'quotes', nq = quotesLive().length;
@@ -4706,7 +4790,7 @@
   //  A break of 8+ minutes ends it. Coming back within 15 minutes of the break
   //  earns a reward from round 2 on, growing with each round. Counted per day.
   // =====================================================================
-  const ROUND_SEC = 3600, ROUND_BRK = 480, ROUND_RET = 900, ROUND_EM = 1800, ROUND_EM_MAX = 2100; // emergency break: 30 min, plus 5 minutes' grace
+  const ROUND_SEC = 3600, ROUND_BRK = 480, ROUND_RET = 900, ROUND_EM = 1800, ROUND_EM_MAX = 2100, ROUND_WORK_FREE = 3600; // emergency break: 30 min, plus 5 minutes' grace
   const roundPts = (k) => { const v = ptv(); return k >= 2 && v.roundBase > 0 ? Math.min(v.roundCap, v.roundBase + v.roundStep * (k - 2)) : 0; };
   // emergency breaks: 3 per chain, each 30 min (35 with grace). 'Gap' = door to door, so a few unlogged minutes around the break are forgiven.
   const emLabel = () => { const n = roundNow().emN; return `Emergency break (${emLen(n) / 60} min, ${ROUND_EM_N - n} left)`; };
@@ -4809,8 +4893,10 @@
     const ems = sessList.filter((s) => s.emergency).map((s) => s.start);
     if (tmLive && tmLive.emergency) ems.push(tmLive.startWall);
     const rcat = new Set(live(data.categories).filter((c) => c.earn && c.earn.pts > 0 && c.kind === 'neutral').map((c) => c.id));
-    const rts = sessList.filter((s) => rcat.has(s.type) && !s.emergency && s.seconds >= 60).map((s) => ({ t0: s.start, sec: s.seconds }));
-    if (tmLive && rcat.has(tmLive.type) && !tmLive.emergency && elapsedMs(tmLive) >= 60000) rts.push({ t0: tmLive.startWall, sec: Math.round(elapsedMs(tmLive) / 1000) }); // a shower or meal that is running right now counts too
+    const isWo = (s) => kindOf(s.type) === 'neutral' && isWorkout(s); // a workout (not the 10 minute active break): up to an hour of it is free between rounds
+    const rts = sessList.filter((s) => (rcat.has(s.type) || isWo(s)) && !s.emergency && s.seconds >= (isWo(s) ? 300 : 60)).map((s) => ({ t0: s.start, sec: s.seconds, w: isWo(s) }));
+    if (tmLive && (rcat.has(tmLive.type) || isWo(tmLive)) && !tmLive.emergency && elapsedMs(tmLive) >= 60000) rts.push({ t0: tmLive.startWall, sec: Math.round(elapsedMs(tmLive) / 1000), w: isWo(tmLive) }); // a shower, meal or workout that is running right now counts too
+    const rtFree = (list) => Math.min(ROUND_EM_MAX, list.filter((r) => !r.w).reduce((n, r) => n + r.sec, 0)) + Math.min(ROUND_WORK_FREE, list.filter((r) => r.w).reduce((n, r) => n + r.sec, 0));
     const crs = live(data.redemptions).filter((r) => r.chainRestore).map((r) => r.after), cbAt = (l) => crs.some((c) => Math.abs(c - l) <= 120000);
     let parts = [], k = 1, acc = 0, last = null, closed = null, emN = 0, maxK = 1, doneN = 0, bank = 0, rstart = null; const events = [], log = [];
     const rowRound = (how, pts, en) => log.push({ t: 'round', k, st: rstart !== null ? rstart : last, en: en === undefined ? last : en, min: acc, how, pts: pts === undefined ? roundPts(k) : pts });
@@ -4823,8 +4909,8 @@
           const allow = allowSec(bank);
           const nIn = ems.filter(inGap).length, nEm = Math.min(Math.max(nIn, x.eb ? 1 : 0), ROUND_EM_N - emN); // emergency breaks taken in this gap (two in a row count as two)
           const em = nEm >= 1 && gap <= (nIn ? nEm * emGap(emN) : emMax(emN));
-          const rtIn = em ? [] : rts.filter((r) => inGap(r.t0)), rtSec = Math.min(ROUND_EM_MAX, rtIn.reduce((n, r) => n + r.sec, 0));
-          const rt = rtIn.length > 0 && gap <= ROUND_EM_MAX; // a logged shower or meal: its own allowance, the bank is not touched
+          const rtIn = em ? [] : rts.filter((r) => inGap(r.t0)), rtSec = rtFree(rtIn);
+          const rt = rtIn.some((r) => !r.w) && gap <= ROUND_EM_MAX; // a logged shower or meal: its own allowance, the bank is not touched
           const eff = rtIn.length ? Math.max(0, gap - rtSec) : gap; // a meal plus a break after it: the meal is free, only the rest is a break
           const cb = !em && !rt && k >= 2 && gap <= CHAIN_WIN && cbAt(last);
           if (em) emN += nEm;
@@ -4854,8 +4940,8 @@
     let late = null, bankLeft = bank, emSec = 0;
     if (last !== null && !(tmLive && kindOf(tmLive.type) === 'study')) {
       const away = (Date.now() - last) / 1000, allowNow = allowSec(bank);
-      const rtIn = rts.filter((r) => r.t0 >= last - 120000), awayX = rtIn.length ? Math.max(0, away - Math.min(ROUND_EM_MAX, rtIn.reduce((n, r) => n + r.sec, 0))) : away; // time away without the meal or shower
-      const rtNow = rtIn.length > 0 && away <= ROUND_EM_MAX, cbNow = k >= 2 && away <= CHAIN_WIN && cbAt(last), emRun = emNowTest(ems, last);
+      const rtIn = rts.filter((r) => r.t0 >= last - 120000), awayX = rtIn.length ? Math.max(0, away - rtFree(rtIn)) : away; // time away without the meal or shower
+      const rtNow = rtIn.some((r) => !r.w) && away <= ROUND_EM_MAX, cbNow = k >= 2 && away <= CHAIN_WIN && cbAt(last), emRun = emNowTest(ems, last);
       const canEm = emN < ROUND_EM_N && away <= emMax(emN);
       bankLeft = rtNow || ems.some((t0) => t0 >= last - 120000) || awayX < ROUND_BRK ? bank : Math.max(0, bank - awayX); // same as when you come back: a break of 8+ minutes comes out of the bank in full // a shower, meal or emergency break does not use the bank
       const nRun = Math.min(ems.filter((t0) => t0 >= last - 120000).length, ROUND_EM_N - emN);
@@ -5199,10 +5285,11 @@
   function render() {
     refreshGoal();
     if (focusLocked() && ui.page !== 'today') { ui.page = 'today'; ui.date = todayStr(); }
+    if (ui.page === 'habits' && window.matchMedia && matchMedia('(max-width: 860px)').matches) ui.page = 'today'; // Habits is a PC page
     $$('.nav').forEach((b) => b.classList.toggle('active', b.dataset.page === (ui.page === 'shop' ? 'rewards' : ui.page)));
     const main = $('#main');
     const keep = main.scrollTop;
-    main.innerHTML = ({ today: pageToday, timetable: pageTimetable, progress: pageProgress, journal: pageJournal, rewards: pageRewards, shop: pageShop, library: pageLibrary }[ui.page] || pageToday)();
+    main.innerHTML = ({ today: pageToday, timetable: pageTimetable, progress: pageProgress, journal: pageJournal, habits: pageHabits, rewards: pageRewards, shop: pageShop, library: pageLibrary }[ui.page] || pageToday)();
     main.scrollTop = keep;
     if (ui.page === 'timetable' && ui.tt.scrollNow) {
       ui.tt.scrollNow = false;
@@ -5742,6 +5829,32 @@
     'jr-qnew': () => quoteModal(null),
     'jr-qedit': (el) => { const q = live(data.quotes).find((x) => x.id === el.dataset.id); if (q) quoteModal(q); },
     'jr-qdel': (el) => { const q = live(data.quotes).find((x) => x.id === el.dataset.id); if (q) softDelete(q, 'Quote deleted'); },
+    // --- habits
+    'hb-sel': (el) => { ui.hb.sel = el.dataset.id; render(); },
+    'hb-tick': (el, ev) => {
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      const h = habitsLive().find((x) => x.id === el.dataset.id), d = el.dataset.d || todayStr(); if (!h || d > todayStr()) return;
+      h.ticks = Object.assign({}, h.ticks);
+      if (h.ticks[d]) delete h.ticks[d]; else { h.ticks[d] = 1; if (d < (h.start || d)) h.start = d; }
+      touch(h); persist(true); render();
+    },
+    'hb-new': () => hbDialog(null),
+    'hb-edit': (el) => hbDialog(el.dataset.id),
+    'hb-day': (el) => el.classList.toggle('on'),
+    'hb-save': (el) => {
+      const name = String(($('#hb-name') || {}).value || '').trim(); if (!name) { toast('Give the habit a name'); return; }
+      const days = $$('.hb-dchips .dchip.on').map((b) => +b.dataset.d); if (!days.length) { toast('Pick at least one day'); return; }
+      const icon = String(($('#hb-icon') || {}).value || '').trim() || '✅', cue = String(($('#hb-cue') || {}).value || '').trim();
+      let h = el.dataset.id ? habitsLive().find((x) => x.id === el.dataset.id) : null;
+      if (h) Object.assign(h, { name, icon, cue, days }); else { h = { id: uid(), name, icon, cue, days, ticks: {}, start: todayStr(), createdAt: Date.now() }; data.habits.push(h); ui.hb.sel = h.id; }
+      touch(h); closeModal(); persist(true); render();
+    },
+    'hb-del': (el) => { const h = habitsLive().find((x) => x.id === el.dataset.id); if (!h) return; closeModal(); softDelete(h, `Deleted "${h.name}"`); },
+    'hb-quick': (el) => {
+      const x = HB_IDEAS[+el.dataset.i]; if (!x) return;
+      const h = { id: uid(), name: x[1], icon: x[0], cue: x[2], days: [0, 1, 2, 3, 4, 5, 6], ticks: {}, start: todayStr(), createdAt: Date.now() };
+      data.habits.push(touch(h)); ui.hb.sel = h.id; persist(true); render();
+    },
     'q-star': (el) => { const q = live(data.quotes).find((x) => x.id === el.dataset.id); if (!q) return; q.starred = !q.starred; touch(q); persist(true); toast(q.starred ? 'Quote starred' : 'Star removed'); if (ui.page === 'journal') render(); else quoteRefresh(); },
     'q-open': () => { ui.page = 'journal'; ui.jr.tab = 'quotes'; render(); },
     'q-shuffle': () => {
