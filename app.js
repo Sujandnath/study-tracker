@@ -100,7 +100,22 @@
   const kindOf = (id) => cat(id).kind;
   const catOptions = (sel) => { const l = cats(), r = catRaw(sel); if (r && r.deleted) l.push(r); return l; };
   const optHtml = (sel) => catOptions(sel).map((x) => `<option value="${esc(x.id)}" ${sel === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
-  const isWork = (s) => { const k = kindOf(s.type); return k === 'study' || k === 'neutral'; };
+  // A subject can be marked "outside the syllabus" (novels, self-help): its sessions stop counting as study (goal, boss, rounds, subjects)
+  // and earn their own Reading points at a percentage. The rule is dated, so it applies only from the moment it was set.
+  let skMap = null;
+  const skReset = () => { skMap = null; };
+  function skRule(o) {
+    if (!o) return null;
+    if (!skMap) { skMap = new Map(); const sm = new Map(live(data.subjects).filter((x) => x.rules && x.rules.length).map((x) => [x.id, x])); if (sm.size) live(data.topics).forEach((t) => { const sub = t.subjectId && sm.get(t.subjectId); if (sub) skMap.set(String(t.name || '').trim().toLowerCase(), sub); }); }
+    if (!skMap.size) return null;
+    const sub = skMap.get(String(o.topic || o.name || '').trim().toLowerCase()); if (!sub) return null;
+    const at = typeof o.start === 'number' && o.start > 1e11 ? o.start : (o.startWall || Date.now());
+    let r = null; for (const x of sub.rules) if (x.at <= at && (!r || x.at >= r.at)) r = x;
+    return r && r.out ? r : null;
+  }
+  const skind = (o) => { const k = kindOf(o.type); return k === 'study' && skRule(o) ? 'neutral' : k; };
+  const isReading = (o) => kindOf(o.type) === 'study' && !!skRule(o);
+  const isWork = (s) => { const k = skind(s); return k === 'study' || k === 'neutral'; };
   const sessionDate = (type, startMs, secs) => ymd(new Date(kindOf(type) === 'sleep' ? startMs + secs * 1000 : startMs)); // sleep counts on the day you wake up
   const typeDot = (t) => `<span class="tdot" style="background:${cat(t).color}"></span>`;
   const defaultLabel = (type) => { const k = kindOf(type); return k === 'break' ? 'Break' : k === 'sleep' ? 'Sleep' : k === 'study' ? 'Study session' : type === 'other' ? 'Activity' : cat(type).name; };
@@ -394,6 +409,7 @@
   }
 
   function persist(immediate) {
+    skReset();
     histCapture();
     clearTimeout(saveTimer);
     if (immediate) store.save(data);
@@ -616,7 +632,7 @@
     let ask = null;
     if (save && !quiet && t.blockId && secs >= 60) { // stopped early on a timetable block: was the topic finished?
       const pl = resolvePlan(t.planDate), bb = pl.blocks.find((x) => x.id === t.blockId);
-      if (bb && kindOf(bb.type) === 'study' && !pl.skipped.includes(bb.id) && !(pl.completed || []).includes(bb.id)) {
+      if (bb && skind(bb) === 'study' && !pl.skipped.includes(bb.id) && !(pl.completed || []).includes(bb.id)) {
         const prior = live(data.sessions).filter((x) => x.planDate === t.planDate && x.blockId === t.blockId).reduce((n, x) => n + x.seconds, 0);
         const total = prior + secs, dur = blockDur(bb) * 60, floor = ptv().earlyFloor / 100;
         if (total < dur * 0.9 && total >= dur * floor) ask = { date: t.planDate, b: bb, total, dur };
@@ -799,11 +815,11 @@
   const sessionsOn = (d) => live(data.sessions).filter((s) => s.date === d).sort((a, b) => a.start - b.start);
   function totals(list) {
     const t = { study: 0, break: 0, sleep: 0, neutral: 0 };
-    list.forEach((s) => { t[kindOf(s.type)] += s.seconds; });
+    list.forEach((s) => { t[skind(s)] += s.seconds; });
     return t;
   }
   function streak() {
-    const days = new Set(live(data.sessions).filter((s) => kindOf(s.type) === 'study').map((s) => s.date));
+    const days = new Set(live(data.sessions).filter((s) => skind(s) === 'study').map((s) => s.date));
     let d = todayStr(), n = 0;
     if (!days.has(d)) d = addDays(d, -1);
     for (let i = 0; i < 4000; i++) {
@@ -823,8 +839,8 @@
   const gapCapMin = () => data.settings.gapCapMin || 120;
   function dayStats(d) {
     const list = sessionsOn(d), tot = totals(list), isToday = d === todayStr(), now = Date.now();
-    const iv = list.map((s) => ({ s: s.start, e: s.start + (s.seconds + (s.pausedSec || 0)) * 1000, kind: kindOf(s.type) })); // paused time is not studying, but it is not a break either
-    if (isToday && data.timer) { const tm = data.timer; iv.push({ s: tm.startWall, e: tm.startWall + elapsedMs(tm) + ((tm.pauseSec || 0) * 1000) + (!tm.startedAt && tm.pausedAt ? Date.now() - tm.pausedAt : 0), kind: kindOf(tm.type) }); }
+    const iv = list.map((s) => ({ s: s.start, e: s.start + (s.seconds + (s.pausedSec || 0)) * 1000, kind: skind(s) })); // paused time is not studying, but it is not a break either
+    if (isToday && data.timer) { const tm = data.timer; iv.push({ s: tm.startWall, e: tm.startWall + elapsedMs(tm) + ((tm.pauseSec || 0) * 1000) + (!tm.startedAt && tm.pausedAt ? Date.now() - tm.pausedAt : 0), kind: skind(tm) }); }
     const sleeps = iv.filter((x) => x.kind === 'sleep').sort((x, y) => (y.e - y.s) - (x.e - x.s));
     const wake = sleeps.length ? sleeps[0].e : null;
     const occ = iv.filter((x) => x.kind !== 'sleep' || (wake !== null && x.s >= wake - 60000 && x !== sleeps[0])).sort((x, y) => x.s - y.s);
@@ -1147,7 +1163,7 @@
     if (goal && w.daysElapsed) parts.push(`You reached your daily goal on <b>${w.goalDays}</b> of ${w.daysElapsed} ${w.daysElapsed === 1 ? 'day' : 'days'}.`);
     if (w.best.sec) parts.push(`Your best day was <b>${fmtDow(w.best.d)}</b> with ${short(w.best.sec)}.`);
     if (w.restDays) parts.push(`${w.restDays} rest ${w.restDays === 1 ? 'day' : 'days'} taken.`);
-    { const ts = live(data.sessions).filter((s) => s.date >= from && s.date <= to && kindOf(s.type) === 'study' && s.pausedSec !== undefined), n = ts.reduce((x, s) => x + s.seconds, 0), pz = ts.reduce((x, s) => x + (s.pausedSec || 0), 0);
+    { const ts = live(data.sessions).filter((s) => s.date >= from && s.date <= to && skind(s) === 'study' && s.pausedSec !== undefined), n = ts.reduce((x, s) => x + s.seconds, 0), pz = ts.reduce((x, s) => x + (s.pausedSec || 0), 0);
       if (n && (pz || ts.length)) parts.push(`Your focus score was <b>${Math.round(n / (n + pz) * 100)}%</b>${pz ? `, with <b>${short(pz)}</b> paused` : ' with no pauses'}.`); }
     const mood = (v) => MOODS[Math.min(4, Math.max(0, Math.round(v) - 1))][0];
     const dayRows = Array.from({ length: 7 }, (_, i) => {
@@ -1184,7 +1200,7 @@
     const sum = (arr) => arr.reduce((n, s) => n + s.seconds, 0);
     if (mode === 'type') {
       const m = {};
-      list.filter((s) => kindOf(s.type) !== 'sleep').forEach((s) => { m[s.type] = (m[s.type] || 0) + s.seconds; });
+      list.filter((s) => skind(s) !== 'sleep').forEach((s) => { m[s.type] = (m[s.type] || 0) + s.seconds; });
       if (ds.gapBreak) m.break = (m.break || 0) + ds.gapBreak;
       return Object.entries(m).filter(([, v]) => v > 0)
         .map(([id, v]) => ({ id, name: cat(id).name + (id === 'break' && ds.gapBreak ? ' (incl. gaps)' : ''), sec: v, color: cat(id).color }))
@@ -1248,20 +1264,20 @@
     const days = datesIn(a, b), sess = live(data.sessions).filter((s) => s.date >= a && s.date <= b);
     let gapBreak = 0, untracked = 0, sleep = 0, sleepN = 0;
     days.forEach((x) => { const ds = dayStats(x); gapBreak += ds.gapBreak; untracked += ds.untracked; if (ds.tot.sleep) { sleep += ds.tot.sleep; sleepN++; } });
-    const k = (kd) => sess.filter((s) => kindOf(s.type) === kd).reduce((n, s) => n + s.seconds, 0);
+    const k = (kd) => sess.filter((s) => skind(s) === kd).reduce((n, s) => n + s.seconds, 0);
     const study = k('study'), brk = k('break') + gapBreak;
     return { days, sess, gapBreak, untracked, sleep, sleepN, study, brk, ratio: study + brk ? Math.round(study / (study + brk) * 100) : 0, entries: sess.length };
   }
   function todBuckets(sess) {
     const b = [0, 1, 2, 3].map(() => ({ study: 0, other: 0 }));
-    sess.filter((s) => kindOf(s.type) !== 'sleep').forEach((s) => {
-      const kd = kindOf(s.type) === 'study' ? 'study' : 'other';
+    sess.filter((s) => skind(s) !== 'sleep').forEach((s) => {
+      const kd = skind(s) === 'study' ? 'study' : 'other';
       for (let t = 0; t < s.seconds; t += 60) { const h = new Date(s.start + t * 1000).getHours(); b[h >= 5 && h < 12 ? 0 : h >= 12 && h < 17 ? 1 : h >= 17 && h < 21 ? 2 : 3][kd] += Math.min(60, s.seconds - t); }
     });
     return b;
   }
   function longestStretch(sess) {
-    const st = sess.filter((s) => kindOf(s.type) === 'study').sort((x, y) => x.start - y.start);
+    const st = sess.filter((s) => skind(s) === 'study').sort((x, y) => x.start - y.start);
     let best = 0, cur = 0, end = null;
     st.forEach((s) => { if (end !== null && s.start - end >= ROUND_BRK * 1000) cur = 0; cur += s.seconds; end = s.start + (s.seconds + (s.pausedSec || 0)) * 1000; best = Math.max(best, cur); });
     return best;
@@ -1304,7 +1320,7 @@
       body = `<div class="sm-tod">${names.map((n, i) => `<div class="sm-t"><div class="sm-th"><b>${n[0]}</b><span>${n[1]}</span></div>
           <div class="sm-tb"><i class="st" style="width:${bk[i].study / mx * 100}%"></i><i class="ot" style="width:${bk[i].other / mx * 100}%"></i></div>
           <div class="sm-tv"><b>${short(bk[i].study)}</b> study · ${short(bk[i].other)} other</div></div>`).join('')}</div>`;
-      const st = sd.sess.filter((s) => kindOf(s.type) === 'study').sort((x, y) => x.start - y.start);
+      const st = sd.sess.filter((s) => skind(s) === 'study').sort((x, y) => x.start - y.start);
       const longest = sm.period === 'day' ? longestStretch(sd.sess) : Math.max(0, ...sd.days.map((x) => longestStretch(sd.sess.filter((s) => s.date === x))));
       body += `<div class="sm-chips">${sm.period === 'day' && st.length ? `<span>▶ Started <b>${hmOf(st[0].start)}</b></span><span>■ Last study ended <b>${hmOf(st[st.length - 1].start + st[st.length - 1].seconds * 1000)}</b></span>` : ''}<span>⏱ Longest stretch <b>${short(longest)}</b></span></div>`;
     } else {
@@ -1335,7 +1351,7 @@
       <h2>Summary <small>${sd.entries} ${sd.entries === 1 ? 'entry' : 'entries'}</small></h2>
       <div class="sm-ctl"><div class="seg sm-per">${[['day', 'Day'], ['week', 'Week'], ['month', 'Month']].map(([k, l]) => `<button class="${sm.period === k ? 'on' : ''}" data-action="sum-period" data-v="${k}">${l}</button>`).join('')}</div></div>
       <div class="seg sm-tabs">${SUM_TABS.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-action="sum-tab" data-v="${k}">${l}</button>`).join('')}</div>
-      ${sd.sess.some((x) => kindOf(x.type) !== 'sleep') ? `<div class="sm-hero"><div><div class="sm-big">${hero}</div><div class="sm-sub">${sub}</div></div>${badge}</div>
+      ${sd.sess.some((x) => skind(x) !== 'sleep') ? `<div class="sm-hero"><div><div class="sm-big">${hero}</div><div class="sm-sub">${sub}</div></div>${badge}</div>
       ${bar}${body}` : `<div class="sm-none"><div class="sm-none-i">${sm.period === 'day' ? (isToday ? '☀️' : '🗓️') : '📅'}</div><b>${sm.period === 'day' ? (isToday ? 'A fresh day' : 'Nothing logged') : 'Nothing logged yet'}</b><span>${isToday && sm.period === 'day' ? 'Start a timer or add an entry and your breakdown will appear here.' : 'No entries for this ' + sm.period + '.'}</span></div>`}${goalStrip}
       <div class="sm-foot"><span class="sm-chip lav">${sleepChip}</span>${sd.untracked ? `<span class="sm-chip">⏳ <b>${short(sd.untracked)}</b> untracked <small>gaps over ${fmtDur(gapCapMin())}</small></span>` : ''}${sm.period === 'day' ? '<button class="linkbtn" data-action="sleep-log">Log sleep</button>' : ''}</div>
       ${sm.period === 'day' ? restLine(d) : ''}
@@ -1429,7 +1445,7 @@
     const tmap = new Map(live(data.topics).map((t) => [t.name.toLowerCase(), t]));
     const smap = new Map(live(data.subjects).map((s) => [s.id, s]));
     const groups = new Map();
-    list.filter((s) => (incOther ? isWork(s) : kindOf(s.type) === 'study')).forEach((s) => {
+    list.filter((s) => (incOther ? isWork(s) : skind(s) === 'study')).forEach((s) => {
       const t = tmap.get(s.topic.toLowerCase()), sub = t && t.subjectId ? smap.get(t.subjectId) : null;
       const key = sub ? sub.id : '_none';
       const g = groups.get(key) || { id: key, name: sub ? sub.name : 'No subject', color: sub ? sub.color : '#cbd5e1', sec: 0, topics: new Map() };
@@ -1443,7 +1459,7 @@
     const inc = ui.prog.incOther, subs = live(data.subjects);
     const toggle = `<div class="seg sm"><button class="${!inc ? 'on' : ''}" data-action="subj-inc" data-v="0">Study</button><button class="${inc ? 'on' : ''}" data-action="subj-inc" data-v="1">+ Other</button></div>`;
     if (!subs.length) {
-      return `<div class="card"><h2>By topic ${toggle}</h2>${topicBreakdown(inc ? all : all.filter((s) => kindOf(s.type) === 'study'))}
+      return `<div class="card"><h2>By topic ${toggle}</h2>${topicBreakdown(inc ? all : all.filter((s) => skind(s) === 'study'))}
         <p class="note" style="margin-top:10px">Too many topics? <button class="linkbtn" data-action="nav" data-page="library">Group them into subjects</button></p></div>`;
     }
     const groups = subjectGroups(all, inc);
@@ -1528,15 +1544,20 @@
 
   function subjectModal(existing) {
     const x = existing || { name: '', color: DONUT_COLORS[live(data.subjects).length % DONUT_COLORS.length] };
+    const lastRule = (x.rules || []).slice().sort((a, b) => a.at - b.at).pop(), curOut = !!(lastRule && lastRule.out), curPct = lastRule && lastRule.pct != null ? lastRule.pct : 50;
     openModal(existing ? 'Edit subject' : 'New subject', `
       <div class="field"><label>Name</label><input type="text" id="sj-name" value="${esc(x.name)}" placeholder="e.g. Reasoning"></div>
       <div class="field"><label>Colour</label><input type="color" id="sj-color" value="${esc(x.color)}"></div>
-      <label class="chk"><input type="checkbox" id="sj-weekly" ${x.noWeekly ? '' : 'checked'}> Counts for the “every subject” goals, daily and weekly <span class="note">(untick for non-study subjects like Routine)</span></label>`, () => {
+      <label class="chk"><input type="checkbox" id="sj-weekly" ${x.noWeekly ? '' : 'checked'}> Counts for the “every subject” goals, daily and weekly <span class="note">(untick for non-study subjects like Routine)</span></label>
+      <label class="chk" style="margin-top:10px"><input type="checkbox" id="sj-out" ${curOut ? 'checked' : ''}> Outside the syllabus <span class="note">(novels, self-help). Not counted as study for the daily goal, boss hours or subject goals. It still keeps your chain.</span></label>
+      <div class="field" id="sj-pctbox" style="margin-top:8px"><label>Points while reading, as % of study</label><input type="number" id="sj-pct" min="0" max="100" step="5" value="${curPct}" style="width:90px"> <span class="note">Applies from now on. Earlier days keep what they earned.</span></div>`, () => {
       const name = $('#sj-name').value.trim();
       if (!name) { toast('Give the subject a name'); return false; }
       if (live(data.subjects).some((s) => s.name.toLowerCase() === name.toLowerCase() && (!existing || s.id !== existing.id))) { toast('A subject with that name already exists'); return false; }
       const rec = existing || { id: uid() };
-      Object.assign(rec, { name, color: $('#sj-color').value || x.color, noWeekly: !$('#sj-weekly').checked });
+      const out = $('#sj-out').checked, pct = Math.max(0, Math.min(100, Math.round(+$('#sj-pct').value || 0)));
+      Object.assign(rec, { name, color: $('#sj-color').value || x.color, noWeekly: !$('#sj-weekly').checked || out });
+      if (out !== curOut || (out && pct !== curPct)) rec.rules = (rec.rules || []).concat([{ at: Date.now(), out, pct }]); // dated: counts only from this moment
       touch(rec);
       if (!existing) data.subjects.push(rec);
       persist(true); render();
@@ -1734,7 +1755,7 @@
   const stChips = (type) => recentTopics(type).map((t) => `<button class="st-chip" data-action="use-topic" data-v="${esc(t)}"><i style="background:${cat(type).color}"></i>${esc(t)}</button>`).join('');
   // choose a subject before you start: it fans out on click, then suggests which topic of that subject to do next
   function topicRecs(subjectId) {
-    const today = todayStr(), sess = live(data.sessions).filter((x) => kindOf(x.type) === 'study');
+    const today = todayStr(), sess = live(data.sessions).filter((x) => skind(x) === 'study');
     return live(data.topics).filter((t) => t.subjectId === subjectId && kindOf(t.type) === 'study' && !t.noSuggest).map((t) => {
       const mine = sess.filter((x) => (x.topic || '').toLowerCase() === t.name.toLowerCase()).sort((a, b) => b.start - a.start), last = mine[0];
       const days = last ? Math.max(0, Math.round((parseYmd(today) - parseYmd(last.date)) / 86400000)) : null;
@@ -1927,7 +1948,7 @@
   // charts are drawn at the width they will really have, so text and bars keep their normal size on a wide screen
   function chartW() { const w = window.innerWidth, m = w <= 760 ? w - 60 : w - 232 - 96; return Math.max(300, Math.min(1500, Math.round(m))); }
   const FOCUS_NAMES = ['Scattered', 'Distracted', 'Okay', 'Focused', 'Deep focus'];
-  const studyDayMap = () => { const m = {}; live(data.sessions).forEach((s) => { if (kindOf(s.type) === 'study') m[s.date] = (m[s.date] || 0) + s.seconds; }); return m; };
+  const studyDayMap = () => { const m = {}; live(data.sessions).forEach((s) => { if (skind(s) === 'study') m[s.date] = (m[s.date] || 0) + s.seconds; }); return m; };
   const sumDays = (m, from, n) => { let t = 0; for (let i = 0; i < n; i++) t += m[addDays(from, i)] || 0; return t; };
   // Goal history: a new goal starts on a date and never touches earlier days. goalPlan = [{from, min, boost}], '' = the goal before the first change.
   const goalEntry = (d) => { const gp = (data.settings.goalPlan || []).filter((e) => e && e.from <= d).sort((a, b) => (a.from < b.from ? -1 : 1)); return gp.length ? gp[gp.length - 1] : null; };
@@ -2046,7 +2067,7 @@
 
   function subjectBalanceCard(r, m, nDays, elapsed) {
     const subjOf = subjLookup(), today = todayStr(), subs = live(data.subjects);
-    const study = live(data.sessions).filter((s) => kindOf(s.type) === 'study');
+    const study = live(data.sessions).filter((s) => skind(s) === 'study');
     if (!study.length) return '';
     const st = new Map(), get = (sj) => { let e = st.get(sj.id); if (!e) st.set(sj.id, e = { ...sj, sec: 0, prev: 0, days: new Set(), last: '', wk: {} }); return e; };
     const pFrom = addDays(r.from, -nDays), pTo = addDays(pFrom, elapsed - 1), w0 = addDays(weekStart(today), -49);
@@ -2090,7 +2111,7 @@
 
   function pauseCard(r) {
     const ps = live(data.pauses).filter((p) => p.date >= r.from && p.date <= r.to);
-    const ss = live(data.sessions).filter((s) => s.date >= r.from && s.date <= r.to && kindOf(s.type) === 'study' && s.pausedSec !== undefined);
+    const ss = live(data.sessions).filter((s) => s.date >= r.from && s.date <= r.to && skind(s) === 'study' && s.pausedSec !== undefined);
     const rated = live(data.sessions).filter((s) => s.date >= r.from && s.date <= r.to && isWork(s) && s.focus >= 1 && s.focus <= 5);
     if (!ps.length && !ss.length && !rated.length) return '';
     const net = ss.reduce((n, s) => n + s.seconds, 0), pz = ss.reduce((n, s) => n + (s.pausedSec || 0), 0), score = net + pz ? Math.round(net / (net + pz) * 100) : null;
@@ -2107,7 +2128,7 @@
     const ws = weekStart(todayStr()), wk = [];
     for (let i = 5; i >= 0; i--) {
       const a = addDays(ws, -7 * i), b = addDays(a, 6), sl = live(data.sessions).filter((s) => s.date >= a && s.date <= b);
-      const rt = sl.filter((s) => isWork(s) && s.focus >= 1 && s.focus <= 5), pw = sl.filter((s) => kindOf(s.type) === 'study' && s.pausedSec !== undefined);
+      const rt = sl.filter((s) => isWork(s) && s.focus >= 1 && s.focus <= 5), pw = sl.filter((s) => skind(s) === 'study' && s.pausedSec !== undefined);
       const n2 = pw.reduce((n, s) => n + s.seconds, 0), p2 = pw.reduce((n, s) => n + (s.pausedSec || 0), 0);
       wk.push({ a, f: rt.length ? rt.reduce((n, s) => n + s.focus, 0) / rt.length : 0, sc: n2 + p2 ? Math.round(n2 / (n2 + p2) * 100) : null, np: live(data.pauses).filter((p) => p.date >= a && p.date <= b).length });
     }
@@ -2149,7 +2170,7 @@
   // workouts: this week, the Move goal, a streak and 8 weeks of minutes
   function workoutCard() {
     const v = ptv(), need = v.moveMin * 60, today = todayStr(), by = {}, cnt = {};
-    live(data.sessions).forEach((s) => { if (kindOf(s.type) !== 'study' && kindOf(s.type) !== 'sleep' && isWorkout(s)) { by[s.date] = (by[s.date] || 0) + s.seconds; cnt[s.date] = (cnt[s.date] || 0) + 1; } });
+    live(data.sessions).forEach((s) => { if (skind(s) !== 'study' && skind(s) !== 'sleep' && isWorkout(s)) { by[s.date] = (by[s.date] || 0) + s.seconds; cnt[s.date] = (cnt[s.date] || 0) + 1; } });
     const ws = weekStart(today), days = Array.from({ length: 7 }, (_, i) => addDays(ws, i));
     const wkSec = days.reduce((n, d) => n + (by[d] || 0), 0), wkN = days.reduce((n, d) => n + (cnt[d] || 0), 0);
     let hit = 0, counted = 0; days.forEach((d) => { if (d <= today && !isRest(d)) { counted++; if (need && (by[d] || 0) >= need) hit++; } });
@@ -2213,7 +2234,7 @@
     const today = todayStr();
     const elapsedDays = Math.max(1, Math.min(nDays, daysBetween(r.from, r.to < today ? r.to : today)));
     const perDay = {};
-    all.forEach((s) => { (perDay[s.date] = perDay[s.date] || { study: 0, break: 0, neutral: 0, sleep: 0 })[kindOf(s.type)] += s.seconds; });
+    all.forEach((s) => { (perDay[s.date] = perDay[s.date] || { study: 0, break: 0, neutral: 0, sleep: 0 })[skind(s)] += s.seconds; });
     let gapSum = 0;
     Object.keys(perDay).forEach((d) => { const g = dayStats(d).gapBreak; perDay[d].break += g; gapSum += g; });
     tot.break += gapSum; // time between entries counts as break
@@ -2278,7 +2299,7 @@
 
   function pauseCardOld(r) {
     const ps = live(data.pauses).filter((p) => p.date >= r.from && p.date <= r.to);
-    const ss = live(data.sessions).filter((s) => s.date >= r.from && s.date <= r.to && kindOf(s.type) === 'study' && s.pausedSec !== undefined);
+    const ss = live(data.sessions).filter((s) => s.date >= r.from && s.date <= r.to && skind(s) === 'study' && s.pausedSec !== undefined);
     if (!ps.length && !ss.length) return '';
     const net = ss.reduce((n, s) => n + s.seconds, 0), pz = ss.reduce((n, s) => n + (s.pausedSec || 0), 0), score = net + pz ? Math.round(net / (net + pz) * 100) : null;
     const by = {}; ps.forEach((p) => { const k = p.reason || 'none'; (by[k] = by[k] || { sec: 0, n: 0 }); by[k].sec += p.seconds; by[k].n++; });
@@ -2392,8 +2413,10 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 102, APP_DATE = '2 Dec 2026';
+  const APP_VERSION = 104, APP_DATE = '2 Dec 2026';
   const CHANGELOG = [
+    [104, '5 Dec', 'Reading in an outside-the-syllabus subject now keeps the chain going exactly like study: it counts toward rounds, the round bonus and the break bank. It is only left out of the daily goal, boss hours, subject goals and study points (Reading points instead).'],
+    [103, '5 Dec', 'Subjects can be set as outside the syllabus (Topics & Presets > edit subject). Reading in such a subject (for example Other books) no longer counts as study: it is left out of the daily goal, the boss hours and subject goals (it still keeps the chain). It earns its own Reading points instead, at the percentage you choose (50% suggested). The rule applies only from the moment you set it. Earlier days keep their old points. A subject set as outside the syllabus is also dropped from the every-subject goals.'],
     [102, '4 Dec', 'New Habits page (PC only, under Journal). Add habits with an icon, a cue and the days they apply to. Tick each one on the list, or on the day squares of its 6-month map. Each habit shows its streak, best streak, last 30 days, total ticks and your best weekdays. A rest day never breaks a streak, and a banner warns you not to miss twice. Habits are tracked only; they do not earn points. They sync with your other devices.'],
     [101, '3 Dec', 'A workout between rounds is free for up to 1 hour: that time never comes out of the break bank and does not break the chain. Anything beyond the hour (or any other break around it) is charged to the bank as usual. The workout must be at least 5 minutes, and the quick 10 minute active break is not included.'],
     [100, '3 Dec', 'Missed topics is now Tomorrow\'s topics. Drag a block from the timeline onto the card (or tap a block and press Save for tomorrow) and it moves off today into the list, with its topic and length. + Timeline puts it back on the day you are planning. Missed blocks still show up in the same list. A block you already studied cannot be moved.'],
@@ -2737,7 +2760,7 @@
     let pStudy = 0, pBreak = 0, doneStudy = 0;
     blocks.forEach((b) => {
       const d = blockDur(b) * 60;
-      const bk = kindOf(b.type);
+      const bk = skind(b);
       if (bk === 'study') { pStudy += d; doneStudy += Math.min(d, blockActual(date, b.id)); } else if (bk === 'break') pBreak += d;
     });
     const nDone = sts.filter((s) => s.key === 'done').length;
@@ -2868,7 +2891,7 @@
   // what you have actually studied, per topic (for the search and the "last studied" line)
   function topicIndex() {
     const m = new Map();
-    live(data.sessions).forEach((x) => { if (kindOf(x.type) !== 'study' || !x.topic) return; const k = x.topic.trim().toLowerCase(), e = m.get(k) || { name: x.topic.trim(), type: x.type, sec: 0, last: '', n: 0 }; e.sec += x.seconds; e.n++; if (x.date >= e.last) { e.last = x.date; e.type = x.type; } m.set(k, e); });
+    live(data.sessions).forEach((x) => { if (skind(x) !== 'study' || !x.topic) return; const k = x.topic.trim().toLowerCase(), e = m.get(k) || { name: x.topic.trim(), type: x.type, sec: 0, last: '', n: 0 }; e.sec += x.seconds; e.n++; if (x.date >= e.last) { e.last = x.date; e.type = x.type; } m.set(k, e); });
     live(data.topics).forEach((t) => { const k = t.name.trim().toLowerCase(); if (!m.has(k)) m.set(k, { name: t.name, type: t.type, sec: 0, last: '', n: 0 }); });
     return m;
   }
@@ -2915,7 +2938,7 @@
   function importantCard() {
     const items = impItems(), date = ttDate(), plan = resolvePlan(date), open = ui.ib.open;
     const plannedOf = (t) => plan.blocks.find((b) => (b.topic || '').toLowerCase() === t.toLowerCase());
-    const studied = (t) => live(data.sessions).some((s) => s.date === date && kindOf(s.type) === 'study' && s.topic.toLowerCase() === t.toLowerCase());
+    const studied = (t) => live(data.sessions).some((s) => s.date === date && skind(s) === 'study' && s.topic.toLowerCase() === t.toLowerCase());
     const todo = items.filter((i) => !i.done && !plannedOf(i.text) && !studied(i.text));
     const recent = recentBlocks(date);
     const idx = topicIndex(), q = (ui.imp.q || '').trim().toLowerCase();
@@ -2961,7 +2984,7 @@
       if (isRest(d)) continue;
       const plan = resolvePlan(d);
       plan.blocks.forEach((b) => {
-        if (['break', 'sleep'].includes(kindOf(b.type)) || !b.topic || plan.skipped.includes(b.id) || hidden[d + '|' + b.id]) return;
+        if (['break', 'sleep'].includes(skind(b)) || !b.topic || plan.skipped.includes(b.id) || hidden[d + '|' + b.id]) return;
         if (blockActual(d, b.id) > 0) return;
         out.push({ date: d, b, key: d + '|' + b.id });
       });
@@ -3008,7 +3031,7 @@
 
   // 💬 badge on a planned block; tap it to see the notes of that topic
   function blockNotesHtml(b) {
-    if (!b.topic || ['break', 'sleep'].includes(kindOf(b.type))) return '';
+    if (!b.topic || ['break', 'sleep'].includes(skind(b))) return '';
     const ns = topicNotes(b.topic); if (!ns.length) return '';
     const key = 'b:' + b.id;
     return `<button class="nt-badge" data-action="nt-toggle" data-k="${key}">💬 ${ns.length} ${ns.length === 1 ? 'note' : 'notes'}</button>${ui.nt[key] ? `<div class="nt-pop">${notesList(ns)}</div>` : ''}`;
@@ -3033,7 +3056,7 @@
       const st = blockStatus(date, b, plan);
       return `<div class="tb st-${st.key}" data-action="tt-sheet" data-id="${b.id}" title="${esc(b.topic || defaultLabel(b.type))} · ${b.start}–${b.end} · ${fmtDur(e - s)} · ${st.label}"
         style="--c:${cat(b.type).color};top:${s / 60 * TL_H}px;height:${Math.max(22, (e - s) / 60 * TL_H)}px;left:calc(${lane / n * 100}% + 2px);width:calc(${100 / n}% - 4px)">
-        <b>${esc(b.topic || defaultLabel(b.type))}</b><span>${b.start}–${b.end}</span><i class="tb-dur">${fmtDur(e - s)}</i>${(e - s) / 60 * TL_H >= 36 && b.topic && !['break', 'sleep'].includes(kindOf(b.type)) && topicNotes(b.topic).length ? `<i class="tb-nt">💬 ${topicNotes(b.topic).length}</i>` : ''}<div class="tb-rs"></div></div>`;
+        <b>${esc(b.topic || defaultLabel(b.type))}</b><span>${b.start}–${b.end}</span><i class="tb-dur">${fmtDur(e - s)}</i>${(e - s) / 60 * TL_H >= 36 && b.topic && !['break', 'sleep'].includes(skind(b)) && topicNotes(b.topic).length ? `<i class="tb-nt">💬 ${topicNotes(b.topic).length}</i>` : ''}<div class="tb-rs"></div></div>`;
     }).join('');
     const ghosts = suggFor(date).map((g) => { const s = offMin(g.start), d = blockDur(g);
       return `<div class="tb sg" data-action="sg-open" data-id="${g.id}" title="Suggested: ${esc(g.topic)} · ${g.start}–${g.end} · ${fmtDur(d)}" style="top:${s / 60 * TL_H}px;height:${Math.max(22, d / 60 * TL_H)}px;left:2px;width:calc(100% - 4px)"><b>${g.type === 'break' ? '☕' : '✨'} ${esc(g.topic)}</b><span>${g.start}–${g.end}</span><i class="tb-dur" style="opacity:1">${fmtDur(d)}</i></div>`; }).join('');
@@ -3109,7 +3132,7 @@
     if (st.early) btn.push(`<button class="btn" data-action="bs-done" data-id="${id}" data-on="0">Reopen</button>`);
     else if (st.act > 0 && st.key !== 'done' && st.key !== 'skipped') btn.push(`<button class="btn" data-action="bs-done" data-id="${id}" data-on="1">✓ Mark done</button>`);
     btn.push(`<button class="btn" data-action="bs-skip" data-id="${id}">${st.key === 'skipped' ? 'Unskip' : 'Skip'}</button>`);
-    if (!st.act && b.topic && !['break', 'sleep'].includes(kindOf(b.type))) btn.push(`<button class="btn" data-action="bs-park" data-id="${id}">Save for tomorrow</button>`);
+    if (!st.act && b.topic && !['break', 'sleep'].includes(skind(b))) btn.push(`<button class="btn" data-action="bs-park" data-id="${id}">Save for tomorrow</button>`);
     btn.push(`<button class="btn" data-action="bs-edit" data-id="${id}">Edit</button>`);
     $('#modal-root').innerHTML = `
       <div class="overlay" data-action="modal-bg">
@@ -3138,7 +3161,7 @@
   // time of day: how well you focus around each hour (your own ratings, blended with a sensible default curve)
   function hourScores() {
     const sum = Array(24).fill(0), cnt = Array(24).fill(0); let rated = 0;
-    live(data.sessions).forEach((s) => { if (kindOf(s.type) !== 'study' || !(s.focus >= 1 && s.focus <= 5) || s.seconds < 900) return; const h = new Date(s.start).getHours(); sum[h] += s.focus; cnt[h]++; rated++; });
+    live(data.sessions).forEach((s) => { if (skind(s) !== 'study' || !(s.focus >= 1 && s.focus <= 5) || s.seconds < 900) return; const h = new Date(s.start).getHours(); sum[h] += s.focus; cnt[h]++; rated++; });
     const curve = (h) => (h < 6 ? 0.3 : h < 8 ? 0.7 : h < 12 ? 1 : h < 15 ? 0.6 : h < 18 ? 0.8 : h < 21 ? 0.7 : 0.4);
     const sc = Array.from({ length: 24 }, (_, h) => { let n = 0, t = 0; for (let k = -1; k <= 1; k++) { const x = (h + k + 24) % 24; n += cnt[x]; t += sum[x]; } return (t + 3 * (2.2 + 1.6 * curve(h))) / (n + 3); });
     return { sc, fromData: rated >= 6 };
@@ -3159,8 +3182,8 @@
   function addBreaks(blocks, plan) {
     const rest = blocks.filter((b) => !b.brkFor);
     if (!breaksOn()) return rest;
-    const study = rest.filter((b) => kindOf(b.type) === 'study');
-    const others = plan.blocks.filter((b) => !plan.skipped.includes(b.id) && kindOf(b.type) === 'study').map((b) => [offMin(b.start), offMin(b.start) + blockDur(b)]);
+    const study = rest.filter((b) => skind(b) === 'study');
+    const others = plan.blocks.filter((b) => !plan.skipped.includes(b.id) && skind(b) === 'study').map((b) => [offMin(b.start), offMin(b.start) + blockDur(b)]);
     const all = study.map((b) => [offMin(b.start), offMin(b.start) + blockDur(b)]).concat(others), res = rest.slice();
     study.forEach((b) => {
       const e = offMin(b.start) + blockDur(b), nxt = all.filter(([s0]) => s0 >= e).map(([s0]) => s0).sort((x, y) => x - y)[0];
@@ -3172,7 +3195,7 @@
   function buildSuggestion(mode) {
     const date = activePlanDate(), plan = resolvePlan(date), now = Date.now();
     const nowOff = Math.max(0, Math.ceil((now - anchorMs(date)) / 60000 / 5) * 5);
-    const sleeps = plan.blocks.filter((b) => !plan.skipped.includes(b.id) && kindOf(b.type) === 'sleep' && offMin(b.start) > nowOff).map((b) => offMin(b.start));
+    const sleeps = plan.blocks.filter((b) => !plan.skipped.includes(b.id) && skind(b) === 'sleep' && offMin(b.start) > nowOff).map((b) => offMin(b.start));
     const limit = Math.min(1440, sleeps.length ? Math.min(...sleeps) : offMin('23:00') || 1440);
     const busy = plan.blocks.filter((b) => !plan.skipped.includes(b.id)).map((b) => [offMin(b.start), offMin(b.start) + blockDur(b)]).sort((x, y) => x[0] - y[0]);
     const gaps = []; let cur = nowOff;
@@ -3180,8 +3203,8 @@
     if (cur < limit) gaps.push([cur, limit]);
     let target = null; // study minutes still missing for the daily goal
     if (mode === 'goal') {
-      const td = todayStr(), studied = Math.round(live(data.sessions).filter((x) => x.date === td && kindOf(x.type) === 'study').reduce((n, x) => n + x.seconds, 0) / 60) + (data.timer && isStudyTimer(data.timer) ? Math.round(elapsedMs(data.timer) / 60000) : 0);
-      const planned = plan.blocks.filter((b) => !plan.skipped.includes(b.id) && kindOf(b.type) === 'study' && blockTimes(date, b).endMs > now).reduce((n, b) => n + Math.max(0, blockDur(b) - Math.round(blockActual(date, b.id) / 60)), 0);
+      const td = todayStr(), studied = Math.round(live(data.sessions).filter((x) => x.date === td && skind(x) === 'study').reduce((n, x) => n + x.seconds, 0) / 60) + (data.timer && isStudyTimer(data.timer) ? Math.round(elapsedMs(data.timer) / 60000) : 0);
+      const planned = plan.blocks.filter((b) => !plan.skipped.includes(b.id) && skind(b) === 'study' && blockTimes(date, b).endMs > now).reduce((n, b) => n + Math.max(0, blockDur(b) - Math.round(blockActual(date, b.id) / 60)), 0);
       target = Math.max(0, (data.settings.dailyGoalMin || 0) - studied - planned);
       if (target < 15) return { blocks: [], note: 'Your goal is already covered by what you have done and planned.' };
     }
@@ -3411,7 +3434,7 @@
     for (let d = r.from; d <= last; d = addDays(d, 1)) {
       const plan = resolvePlan(d);
       plan.blocks.forEach((b) => {
-        if (kindOf(b.type) !== 'study' || plan.skipped.includes(b.id)) return;
+        if (skind(b) !== 'study' || plan.skipped.includes(b.id)) return;
         if (blockTimes(d, b).endMs > now) return;
         const dur = blockDur(b) * 60, act = blockActual(d, b.id);
         planned += dur; n++; done += Math.min(dur, act); if (act >= dur * 0.9 || (act > 0 && (plan.completed || []).includes(b.id))) nDone++;
@@ -3726,7 +3749,7 @@
   function journalViewModal(d) {
     const j = data.journal[d], ds = dayStats(d), tot = ds.tot, list = sessionsOn(d), goal = goalSecOn(d), ci = data.checkins[d] || {};
     let pts = null; try { const x = computePoints().days[d]; pts = x ? x.total : null; } catch (e) { pts = null; }
-    const by = {}; list.filter((s) => kindOf(s.type) === 'study').forEach((s) => { const k = s.topic || 'Untitled'; by[k] = (by[k] || 0) + s.seconds; });
+    const by = {}; list.filter((s) => skind(s) === 'study').forEach((s) => { const k = s.topic || 'Untitled'; by[k] = (by[k] || 0) + s.seconds; });
     const top = Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 6);
     const tile = (k, v, sub) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div>${sub ? `<div class="s">${sub}</div>` : ''}</div>`;
     const pct = goal ? Math.round(tot.study / goal * 100) : null;
@@ -3742,7 +3765,7 @@
             ${tile('Breaks', (tot.break + ds.gapBreak) ? short(tot.break + ds.gapBreak) : '–', '')}
             ${tile('Sleep', tot.sleep ? short(tot.sleep) : '–', '')}
             ${tile('Mood', ci.mood ? MOODS[ci.mood - 1][0] + ' ' + MOODS[ci.mood - 1][1] : '–', ci.focus ? 'focus ' + ci.focus + ' / 5' : '')}
-            ${tile('Sessions', String(list.filter((s) => kindOf(s.type) === 'study').length), '')}
+            ${tile('Sessions', String(list.filter((s) => skind(s) === 'study').length), '')}
           </div>
           ${top.length ? `<div class="jrv-top">${top.map(([n, sec]) => `<div class="jrv-row"><span>${esc(n)}</span><b>${short(sec)}</b></div>`).join('')}</div>` : '<p class="note">No study logged that day.</p>'}
           <div class="foot">
@@ -3779,7 +3802,7 @@
   const blockPtsFor = (d, b, v, cfg) => d >= (cfg.blockFrom || '0000-00-00') ? Math.min(v.blockM * 3, Math.max(1, Math.round(v.blockM * blockDur(b) / 60))) : v.blockM;
   // early bedtime: a sleep entry that starts in the evening (from 6 pm) up to the cutoff after midnight, and lasts long enough
   const clock12 = (m) => { m = ((m % 1440) + 1440) % 1440; const h = Math.floor(m / 60), mm = m % 60; return `${h % 12 || 12}${mm ? ':' + String(mm).padStart(2, '0') : ''} ${h < 12 ? 'am' : 'pm'}`; };
-  const bedEarly = (s, v) => { if (kindOf(s.type) !== 'sleep' || s.seconds < v.bedMinH * 3600) return false; const t = new Date(s.start), tod = t.getHours() * 60 + t.getMinutes(); return tod >= 1080 || tod < v.bedBy; };
+  const bedEarly = (s, v) => { if (skind(s) !== 'sleep' || s.seconds < v.bedMinH * 3600) return false; const t = new Date(s.start), tod = t.getHours() * 60 + t.getMinutes(); return tod >= 1080 || tod < v.bedBy; };
   const PAUSE_FEE_FROM = Date.UTC(2026, 10, 26, 23, 0); // 04:30 IST on 27 Nov 2026: pauses before the fee existed stay free
   const PT_DEFAULTS = { bedBonus: 15, bedBy: 30, bedMinH: 5, pauseFee: 5, study30: 10, workout30: 10, workoutMax: 3, moveMin: 20, move: 40, missMove: 10, activeBrk: 5, activeMax: 3, fuel: 5, goal: 50, stretchMin: 540, stretch: 100, plan: 15, loanFee: 25, loanMax: 1500, loanShare: 50, planWindow: 60, earlyFloor: 50, blockH: 30, blockM: 20, blockL: 10, roundBase: 10, roundStep: 5, roundCap: 40, restorePct: 100, restoreMax: 0, restoreStep: 0, routineCap: 10, subjDay: 30, subjMin: 20, missSubject: 5, checkin: 5, journal: 5, sleep: 5, streak3: 20, streak7: 50, streak30: 150, allSubjects: 50, missGoal: 20, missBlock: 10, cap: 30, meditate30: 10, meditateMax: 2, earlyStart: 15, earlyWin: 60, wakeSteady: 10, wakeWin: 30, revise: 10, weak: 15, weakMin: 30, noMiss: 25, boss: 300, weekGoalH: 20, perfectWeek: 100, improve: 30, comeback: 20, comebackMin: 60, streak14: 30, mile50: 50, mile100: 100, mile250: 250, weekReview: 15, mock: 30, mockBeat: 15, discPct: 30 };
   const PT_LABELS = [
@@ -3940,8 +3963,8 @@
     const tm = data.timer, td = todayStr(), tmap = new Map(live(data.topics).map((t) => [t.name.toLowerCase(), t]));
     const subs = live(data.subjects).filter((s) => !s.noWeekly && live(data.topics).some((t) => t.subjectId === s.id));
     const byDay = {}; let first = '9999-12-31';
-    live(data.sessions).forEach((s) => { if (kindOf(s.type) !== 'study') return; (byDay[s.date] = byDay[s.date] || []).push(s); if (s.date < first) first = s.date; });
-    const tmStudy = !!(tm && kindOf(tm.type) === 'study'), tmSec = tmStudy ? Math.round(elapsedMs(tm) / 1000) : 0;
+    live(data.sessions).forEach((s) => { if (skind(s) !== 'study') return; (byDay[s.date] = byDay[s.date] || []).push(s); if (s.date < first) first = s.date; });
+    const tmStudy = !!(tm && skind(tm) === 'study'), tmSec = tmStudy ? Math.round(elapsedMs(tm) / 1000) : 0;
     const sOf = (x) => (byDay[x] || []).reduce((n, s) => n + s.seconds, 0) + (x === td ? tmSec : 0);
     const start = (data.pointsCfg && data.pointsCfg.startDate) || td;
     return { tm, td, tmap, subs, byDay, first, tmStudy, tmSec, sOf, start, weeks: null, base: {} };
@@ -4045,12 +4068,13 @@
   }
   // a study session counts toward the weekly "every subject" goal through its topic's subject (study only)
   function weeklySubjectIds(s, tmap) {
-    if (kindOf(s.type) !== 'study') return [];
+    if (skind(s) !== 'study') return [];
     const t = tmap.get((s.topic || '').toLowerCase());
     return t && t.subjectId ? [t.subjectId] : [];
   }
   const isWorkout = (s) => !!s.active || (!isMeditation(s) && /workout|exercise|gym|yoga|fitness|\b(walk|walking|run|running|jog|jogging|stretch|stretching|cardio|cycling|swim|swimming|sport|sports|hiit)\b/i.test(cat(s.type).name + ' ' + s.topic));
   function computePoints() {
+    skReset();
     refreshGoal();
     ptvClock = 0;
     const cfg = data.pointsCfg; let v = ptv(); const today = todayStr(), now = Date.now();
@@ -4061,7 +4085,7 @@
       if (s.blockId) { const k = s.planDate + '|' + s.blockId; actual[k] = (actual[k] || 0) + s.seconds; }
     });
     const tm = data.timer, tmElapsed = tm ? Math.round(elapsedMs(tm) / 1000) : 0;
-    const studyDays = new Set(live(data.sessions).filter((s) => kindOf(s.type) === 'study').map((s) => s.date));
+    const studyDays = new Set(live(data.sessions).filter((s) => skind(s) === 'study').map((s) => s.date));
     const tmap = new Map(live(data.topics).map((t) => [t.name.toLowerCase(), t]));
     const subs = live(data.subjects).filter((s) => !s.noWeekly && live(data.topics).some((t) => t.subjectId === s.id));
     const reds = live(data.redemptions);
@@ -4077,13 +4101,13 @@
     const pauseMin = {}; live(data.pauses).forEach((p) => { if (p.start >= PAUSE_FEE_FROM) pauseMin[p.date] = (pauseMin[p.date] || 0) + Math.floor(p.seconds / 60); });
     const studyBy = {}, wakeBy = {}, topicDates = new Map(), mocks = [];
     const mockScore = (t) => { const m = /(\d+(?:\.\d+)?)\s*(?:%|\/\s*(\d+(?:\.\d+)?))/.exec(t || ''); if (!m) return null; const x = parseFloat(m[1]); return m[2] ? x / parseFloat(m[2]) * 100 : x; };
-    const isMock = (s) => kindOf(s.type) === 'study' && /\b(mock|test)\b/i.test(s.topic || '');
+    const isMock = (s) => skind(s) === 'study' && /\b(mock|test)\b/i.test(s.topic || '');
     live(data.sessions).forEach((s) => {
-      if (kindOf(s.type) === 'study') {
+      if (skind(s) === 'study') {
         studyBy[s.date] = (studyBy[s.date] || 0) + s.seconds;
         if (s.seconds >= 600) { const k = (s.topic || '').toLowerCase(); if (!topicDates.has(k)) topicDates.set(k, new Set()); topicDates.get(k).add(s.date); }
         if (isMock(s)) { const sc = mockScore(s.topic); if (sc !== null) mocks.push({ date: s.date, start: s.start, sc }); }
-      } else if (kindOf(s.type) === 'sleep') { const w = s.start + s.seconds * 1000; if (!wakeBy[s.date] || s.seconds > wakeBy[s.date].sec) wakeBy[s.date] = { ms: w, sec: s.seconds }; }
+      } else if (skind(s) === 'sleep') { const w = s.start + s.seconds * 1000; if (!wakeBy[s.date] || s.seconds > wakeBy[s.date].sec) wakeBy[s.date] = { ms: w, sec: s.seconds }; }
     });
     mocks.sort((x, y) => x.start - y.start);
     const todMin = (ms) => { const t = new Date(ms); return t.getHours() * 60 + t.getMinutes(); };
@@ -4096,8 +4120,8 @@
       ptvClock = isToday ? 0 : parseYmd(d).getTime() + 86400000 - 1; v = ptv(); // a finished day keeps the point values it had
       const goal = goalSecOn(d), boost = goalBoostOn(d);
       const list = by[d] || [];
-      let study = list.filter((s) => kindOf(s.type) === 'study').reduce((n, s) => n + s.seconds, 0);
-      if (isToday && tm && kindOf(tm.type) === 'study') study += tmElapsed;
+      let study = list.filter((s) => skind(s) === 'study').reduce((n, s) => n + s.seconds, 0);
+      if (isToday && tm && skind(tm) === 'study') study += tmElapsed;
       const studied = study > 0;
       const prevCum = cumStudy; cumStudy += study;
       streakLen = studied ? streakLen + 1 : (streakSafe(d) || isToday) ? streakLen : 0;
@@ -4107,23 +4131,29 @@
       const items = [];
       const add = (label, pts, kind) => { if (pts) items.push({ label, pts, kind }); };
       const studyPts = Math.round((cfg.hist || []).some((e) => e.k === 'study30')
-        ? list.filter((s) => kindOf(s.type) === 'study').reduce((n, s) => n + s.seconds / 60 * ptvAt(s.start || ptvClock || now).study30 / 30, 0) + (isToday && tm && kindOf(tm.type) === 'study' ? tmElapsed / 60 * ptvAt(tm.startedAt || now).study30 / 30 : 0) // each minute is paid at the rate in force when it was studied
+        ? list.filter((s) => skind(s) === 'study').reduce((n, s) => n + s.seconds / 60 * ptvAt(s.start || ptvClock || now).study30 / 30, 0) + (isToday && tm && skind(tm) === 'study' ? tmElapsed / 60 * ptvAt(tm.startedAt || now).study30 / 30 : 0) // each minute is paid at the rate in force when it was studied
         : study / 60 * v.study30 / 30);
       add(`Study ${short(study)}`, studyPts, 'earn'); // every minute counts
+      { // reading (a subject set as outside the syllabus): its own points at the subject's percentage
+        let rsec = 0, rpts = 0;
+        list.filter((s) => isReading(s)).forEach((s) => { const r = skRule(s); rsec += s.seconds; rpts += s.seconds / 60 * ptvAt(s.start || ptvClock || now).study30 / 30 * (r.pct == null ? 50 : r.pct) / 100; });
+        if (isToday && tm && isReading(tm)) { const r = skRule(tm); rsec += tmElapsed; rpts += tmElapsed / 60 * v.study30 / 30 * (r.pct == null ? 50 : r.pct) / 100; }
+        add(`Reading ${short(rsec)}`, Math.round(rpts), 'earn');
+      }
       if (goal > 0 && study >= goal) add('Daily goal reached', v.goal, 'earn');
       if (boost > 0) add(`New-goal boost +${boost}%`, Math.round((studyPts + (goal > 0 && study >= goal ? v.goal : 0)) * boost / 100), 'earn');
       if (goal > 0 && v.stretchMin * 60 > goal && study >= v.stretchMin * 60) add('Stretch goal reached', v.stretch, 'earn');
       { // planning bonus: within the window after you wake (longest sleep of the day); falls back to the fixed time if no sleep is logged
-        const sl = list.filter((s) => kindOf(s.type) === 'sleep').sort((x, y) => y.seconds - x.seconds)[0];
+        const sl = list.filter((s) => skind(s) === 'sleep').sort((x, y) => y.seconds - x.seconds)[0];
         const by = String(cfg.planBy || '08:00').split(':'), cut = parseYmd(d); cut.setHours(+by[0] || 8, +by[1] || 0, 0, 0);
         const limit = sl ? sl.start + sl.seconds * 1000 + v.planWindow * 60000 : cut.getTime();
         const own = data.plans[d];
         const planned = own && !own.deleted && own.createdAt && (own.blocks || []).length && own.createdAt <= limit;
-        const session = list.some((s) => kindOf(s.type) !== 'sleep' && /plan/i.test(s.topic) && s.start <= limit) || (isToday && tm && /plan/i.test(tm.topic || '') && tm.startWall <= limit);
+        const session = list.some((s) => skind(s) !== 'sleep' && /plan/i.test(s.topic) && s.start <= limit) || (isToday && tm && /plan/i.test(tm.topic || '') && tm.startWall <= limit);
         if (planned || session) add('Planned the day early', v.plan, 'earn');
       }
-      let wsec = list.filter((s) => kindOf(s.type) !== 'study' && kindOf(s.type) !== 'sleep' && isWorkout(s)).reduce((n, s) => n + s.seconds, 0);
-      if (isToday && tm && kindOf(tm.type) !== 'study' && kindOf(tm.type) !== 'sleep' && isWorkout(tm)) wsec += tmElapsed;
+      let wsec = list.filter((s) => skind(s) !== 'study' && skind(s) !== 'sleep' && isWorkout(s)).reduce((n, s) => n + s.seconds, 0);
+      if (isToday && tm && skind(tm) !== 'study' && skind(tm) !== 'sleep' && isWorkout(tm)) wsec += tmElapsed;
       const wmin = Math.min(wsec / 60, v.workoutMax * 30), wpts = Math.round(wmin * v.workout30 / 30);
       if (wpts) add(`Workout ${short(wsec)}`, wpts, 'earn');
       // Move goal: a workout of moveMin minutes (active breaks count). Reaching it pays, adds a small bonus on the day's study minutes, and skipping it costs points from movePenFrom.
@@ -4131,15 +4161,15 @@
       if (moved && v.move > 0) add('Move goal reached', v.move, 'earn');
       if (moved && v.fuel > 0 && studyPts > 0) add(`Fuel bonus (${v.fuel}% on study)`, Math.round(studyPts * v.fuel / 100), 'earn');
       { const nab = Math.min(v.activeMax, list.filter((s) => s.active && s.seconds >= 480).length); if (nab && v.activeBrk > 0) add(`${nab} active ${nab === 1 ? 'break' : 'breaks'}`, nab * v.activeBrk, 'earn'); }
-      { let msec = list.filter((s) => kindOf(s.type) !== 'study' && kindOf(s.type) !== 'sleep' && isMeditation(s)).reduce((n, s) => n + s.seconds, 0);
-        if (isToday && tm && kindOf(tm.type) !== 'study' && kindOf(tm.type) !== 'sleep' && isMeditation(tm)) msec += tmElapsed;
+      { let msec = list.filter((s) => skind(s) !== 'study' && skind(s) !== 'sleep' && isMeditation(s)).reduce((n, s) => n + s.seconds, 0);
+        if (isToday && tm && skind(tm) !== 'study' && skind(tm) !== 'sleep' && isMeditation(tm)) msec += tmElapsed;
         const mpts = Math.round(Math.min(msec / 60, v.meditateMax * 30) * v.meditate30 / 30);
         if (mpts) add(`Meditation ${short(msec)}`, mpts, 'earn'); }
       // timetable blocks
       const plan = resolvePlan(d);
       let doneH = 0, doneM = 0, doneL = 0, missed = 0, nb = 0, bpts = 0;
       plan.blocks.forEach((b) => {
-        if (kindOf(b.type) !== 'study' || plan.skipped.includes(b.id)) return;
+        if (skind(b) !== 'study' || plan.skipped.includes(b.id)) return;
         nb++;
         const dur = blockDur(b) * 60;
         let act = actual[d + '|' + b.id] || 0;
@@ -4153,14 +4183,14 @@
       const ci = data.checkins[d];
       if (ci && (ci.mood || ci.focus)) add('Evening check-in', v.checkin, 'earn');
       if (((data.journal[d] && data.journal[d].text) || '').trim()) add('Journal entry', v.journal, 'earn');
-      if (list.some((s) => kindOf(s.type) === 'sleep')) add('Sleep logged', v.sleep, 'earn');
+      if (list.some((s) => skind(s) === 'sleep')) add('Sleep logged', v.sleep, 'earn');
       if (v.bedBonus > 0 && list.some((s) => bedEarly(s, v))) add(`Early bedtime (before ${clock12(v.bedBy)})`, v.bedBonus, 'earn');
       if (studied && (streakLen === 3 || streakLen === 7 || streakLen === 14 || streakLen === 30)) add(`${streakLen}-day streak`, v['streak' + streakLen], 'earn');
       { // ---- extra earners
         const sOf = (x) => (x === d ? study : (studyBy[x] || 0));
-        const wake = wakeBy[d] ? wakeBy[d].ms : null, studySess = list.filter((s) => kindOf(s.type) === 'study');
+        const wake = wakeBy[d] ? wakeBy[d].ms : null, studySess = list.filter((s) => skind(s) === 'study');
         if (wake && v.earlyStart > 0) {
-          const starts = studySess.map((s) => s.start); if (isToday && tm && kindOf(tm.type) === 'study') starts.push(tm.startWall);
+          const starts = studySess.map((s) => s.start); if (isToday && tm && skind(tm) === 'study') starts.push(tm.startWall);
           if (starts.length && Math.min(...starts) <= wake + v.earlyWin * 60000) add('Early start', v.earlyStart, 'earn');
         }
         if (wake && v.wakeSteady > 0) {
@@ -4173,7 +4203,7 @@
         }
         if (v.weak > 0 && studied && subs.length >= 2) {
           const tot = new Map(subs.map((s) => [s.id, 0])), today2 = new Map(subs.map((s) => [s.id, 0]));
-          for (let i = 1; i <= 7; i++) (by[addDays(d, -i)] || []).forEach((s) => { if (kindOf(s.type) !== 'study') return; const t = tmap.get((s.topic || '').toLowerCase()); if (t && tot.has(t.subjectId)) tot.set(t.subjectId, tot.get(t.subjectId) + s.seconds); });
+          for (let i = 1; i <= 7; i++) (by[addDays(d, -i)] || []).forEach((s) => { if (skind(s) !== 'study') return; const t = tmap.get((s.topic || '').toLowerCase()); if (t && tot.has(t.subjectId)) tot.set(t.subjectId, tot.get(t.subjectId) + s.seconds); });
           studySess.forEach((s) => { const t = tmap.get((s.topic || '').toLowerCase()); if (t && today2.has(t.subjectId)) today2.set(t.subjectId, today2.get(t.subjectId) + s.seconds); });
           const vals = [...tot.values()], mn = Math.min(...vals), mx = Math.max(...vals);
           if (mn < mx && [...tot.entries()].some(([id, x]) => x === mn && today2.get(id) >= v.weakMin * 60)) add('Weak subject', v.weak, 'earn');
@@ -4252,7 +4282,7 @@
     }
     ptvClock = 0; v = ptv();
     // redemptions made before the start date still count as spent (rare)
-    return { days, L, A, debt, borrowed, repaidAll, spent, pending, start, today, studyToday: (() => { let s = (by[today] || []).filter((x) => kindOf(x.type) === 'study').reduce((n, x) => n + x.seconds, 0); if (tm && kindOf(tm.type) === 'study') s += tmElapsed; return s; })() };
+    return { days, L, A, debt, borrowed, repaidAll, spent, pending, start, today, studyToday: (() => { let s = (by[today] || []).filter((x) => skind(x) === 'study').reduce((n, x) => n + x.seconds, 0); if (tm && skind(tm) === 'study') s += tmElapsed; return s; })() };
   }
   function levelOf(L) {
     let i = 0;
@@ -4274,8 +4304,8 @@
   // yesterday can be shielded when it had no study and nothing already protects it, and a streak existed before it
   function yesterdayShieldable(y) {
     if (streakSafe(y)) return false;
-    if (live(data.sessions).some((s) => s.date === y && kindOf(s.type) === 'study')) return false;
-    return live(data.sessions).some((s) => s.date < y && kindOf(s.type) === 'study');
+    if (live(data.sessions).some((s) => s.date === y && skind(s) === 'study')) return false;
+    return live(data.sessions).some((s) => s.date < y && skind(s) === 'study');
   }
   function rewardState(r, pts) {
     const price = rewardPrice(r), today = todayStr(), mine = redsOf(r), goal = data.settings.dailyGoalMin * 60;
@@ -4471,7 +4501,7 @@
   // ---- Today's goals: what is left to earn today, with progress
   function planDeadline(d) {
     const v = ptv(), cfg = data.pointsCfg;
-    const sl = live(data.sessions).filter((s) => s.date === d && kindOf(s.type) === 'sleep').sort((x, y) => y.seconds - x.seconds)[0];
+    const sl = live(data.sessions).filter((s) => s.date === d && skind(s) === 'sleep').sort((x, y) => y.seconds - x.seconds)[0];
     const by = String(cfg.planBy || '08:00').split(':'), cut = parseYmd(d); cut.setHours(+by[0] || 8, +by[1] || 0, 0, 0);
     return sl ? { limit: sl.start + sl.seconds * 1000 + v.planWindow * 60000, text: `within ${v.planWindow} min of waking` } : { limit: cut.getTime(), text: `by ${cfg.planBy || '08:00'}` };
   }
@@ -4497,7 +4527,7 @@
     // 2. daily goal
     if (v.goal > 0 && goalSec > 0) push({ id: 'goal', name: 'Daily study goal', pts: v.goal, state: st >= goalSec ? 'done' : 'open', pct: st / goalSec * 100, note: `${short(st)} of ${short(goalSec)} · ${more(goalSec, st)}`, dn: `${short(st)} studied` });
     // 3. study blocks
-    { const plan = resolvePlan(today), blocks = plan.blocks.filter((b) => kindOf(b.type) === 'study' && !plan.skipped.includes(b.id));
+    { const plan = resolvePlan(today), blocks = plan.blocks.filter((b) => skind(b) === 'study' && !plan.skipped.includes(b.id));
       if (blocks.length && v.blockM) {
         let done = 0, left = 0;
         blocks.forEach((b) => {
@@ -4512,20 +4542,20 @@
     if (v.stretch > 0 && goalSec > 0 && v.stretchMin * 60 > goalSec) push({ id: 'stretch', name: 'Stretch goal', pts: v.stretch, state: st >= v.stretchMin * 60 ? 'done' : 'open', pct: st / (v.stretchMin * 60) * 100, note: `${short(st)} of ${short(v.stretchMin * 60)} · ${more(v.stretchMin * 60, st)}`, dn: `${short(st)} studied` });
     // 5. workout
     if (v.workout30 > 0 && v.workoutMax > 0) {
-      let w = sess.filter((s) => kindOf(s.type) !== 'study' && kindOf(s.type) !== 'sleep' && isWorkout(s)).reduce((n, s) => n + s.seconds, 0);
-      if (tm && kindOf(tm.type) !== 'study' && kindOf(tm.type) !== 'sleep' && isWorkout(tm)) w += tmEl;
+      let w = sess.filter((s) => skind(s) !== 'study' && skind(s) !== 'sleep' && isWorkout(s)).reduce((n, s) => n + s.seconds, 0);
+      if (tm && skind(tm) !== 'study' && skind(tm) !== 'sleep' && isWorkout(tm)) w += tmEl;
       const cap = v.workoutMax * 1800;
       push({ id: 'workout', name: 'Workout', pts: Math.round(cap / 60 * v.workout30 / 30), state: w >= cap ? 'done' : 'open', pct: w / cap * 100, note: `${short(w)} of ${short(cap)} counted · ${more(cap, w)} · counts: workout, exercise, gym, yoga, fitness`, dn: `${short(w)} counted` });
     }
     // 5a. meditation
     if (v.meditate30 > 0 && v.meditateMax > 0) {
-      let m = sess.filter((s) => kindOf(s.type) !== 'study' && kindOf(s.type) !== 'sleep' && isMeditation(s)).reduce((n, s) => n + s.seconds, 0);
-      if (tm && kindOf(tm.type) !== 'study' && kindOf(tm.type) !== 'sleep' && isMeditation(tm)) m += tmEl;
+      let m = sess.filter((s) => skind(s) !== 'study' && skind(s) !== 'sleep' && isMeditation(s)).reduce((n, s) => n + s.seconds, 0);
+      if (tm && skind(tm) !== 'study' && skind(tm) !== 'sleep' && isMeditation(tm)) m += tmEl;
       const cap = v.meditateMax * 1800;
       push({ id: 'meditate', name: 'Meditation', pts: Math.round(cap / 60 * v.meditate30 / 30), state: m >= cap ? 'done' : 'open', pct: m / cap * 100, note: `${short(m)} of ${short(cap)} counted · ${more(cap, m)} · counts: meditation, mindfulness, breathing`, dn: `${short(m)} counted` });
     }
     // 5b. early start and deep work
-    { const sl = sess.filter((s) => kindOf(s.type) === 'sleep').sort((x, y) => y.seconds - x.seconds)[0];
+    { const sl = sess.filter((s) => skind(s) === 'sleep').sort((x, y) => y.seconds - x.seconds)[0];
       if (v.earlyStart > 0 && sl) {
         const wake = sl.start + sl.seconds * 1000, lim = wake + v.earlyWin * 60000, left = Math.ceil((lim - now) / 60000);
         if (earnedLabels.has('Early start')) push({ id: 'early', name: 'Early start', pts: v.earlyStart, state: 'done', dn: `Started within ${v.earlyWin} min of waking` });
@@ -4537,7 +4567,7 @@
     const ci = data.checkins[today];
     [['checkin', 'Evening check-in', v.checkin, !!(ci && (ci.mood || ci.focus)), 'Rate your mood and focus on the Today page'],
      ['journal', 'Journal entry', v.journal, !!(((data.journal[today] && data.journal[today].text) || '').trim()), 'Write a line in your journal'],
-     ['sleep', 'Sleep logged', v.sleep, sess.some((s) => kindOf(s.type) === 'sleep'), 'Log last night’s sleep'],
+     ['sleep', 'Sleep logged', v.sleep, sess.some((s) => skind(s) === 'sleep'), 'Log last night’s sleep'],
      ['bedtime', `Bed before ${clock12(v.bedBy)}`, v.bedBonus, sess.some((s) => bedEarly(s, v)), `Log sleep that starts before ${clock12(v.bedBy)} (at least ${v.bedMinH}h)`]].forEach(([id, name, p, ok, note]) => { if (p > 0) push({ id, name, pts: p, state: ok ? 'done' : 'open', note, dn: ok ? 'Done for today' : '' }); });
     // 8. streak milestone
     { const cur = streak(), next = [3, 7, 30].find((m) => m > cur);
@@ -4570,7 +4600,7 @@
     // 8c. move goal
     { const pc = data.pointsCfg;
       if (v.moveMin > 0 && (v.move > 0 || v.missMove > 0) && today >= (pc.moveFrom || today)) {
-        const wsT = sess.filter((x) => kindOf(x.type) !== 'study' && kindOf(x.type) !== 'sleep' && isWorkout(x)).reduce((n, x) => n + x.seconds, 0) + (tm && kindOf(tm.type) !== 'study' && kindOf(tm.type) !== 'sleep' && isWorkout(tm) ? tmEl : 0);
+        const wsT = sess.filter((x) => skind(x) !== 'study' && skind(x) !== 'sleep' && isWorkout(x)).reduce((n, x) => n + x.seconds, 0) + (tm && skind(tm) !== 'study' && skind(tm) !== 'sleep' && isWorkout(tm) ? tmEl : 0);
         const need = v.moveMin * 60, penOn = today >= (pc.movePenFrom || '9999-12-31'), pen = v.missMove > 0 && pc.penalties && !isRest(today);
         push({ id: 'move', name: 'Move: workout', pts: v.move, state: wsT >= need ? 'done' : 'open', pct: Math.min(100, wsT / need * 100),
           note: `${short(wsT)} of ${short(need)}${wsT < need ? ' · ' + more(need, wsT) : ''}${pen ? (penOn ? ` · −${v.missMove} if skipped when the day ends` : ` · the penalty starts ${fmtShort(pc.movePenFrom)}`) : isRest(today) ? ' · rest day: no penalty' : ''} · active breaks count${v.fuel ? ` · +${v.fuel}% on study points when done` : ''}`, dn: `Moved ${short(wsT)} today` });
@@ -5149,7 +5179,7 @@
     live(data.categories).filter(bkOn).forEach((c) => {
       const len = bkLen(c), med = isMeditation({ type: c.id, topic: '' });
       let pts = 0, note = 'No reward. It keeps your chain and tells the app what you did.';
-      if (med) { const done = list.filter((x) => kindOf(x.type) !== 'study' && kindOf(x.type) !== 'sleep' && isMeditation(x)).reduce((n, x) => n + x.seconds, 0) / 60; pts += Math.round(Math.min(len, Math.max(0, v.meditateMax * 30 - done)) * v.meditate30 / 30); note = 'Paid by the minute of meditation.'; }
+      if (med) { const done = list.filter((x) => skind(x) !== 'study' && skind(x) !== 'sleep' && isMeditation(x)).reduce((n, x) => n + x.seconds, 0) / 60; pts += Math.round(Math.min(len, Math.max(0, v.meditateMax * 30 - done)) * v.meditate30 / 30); note = 'Paid by the minute of meditation.'; }
       if (bkEarn(c)) { const have = list.filter((x) => x.type === c.id && x.seconds >= (c.earn.min || 0) * 60).length; if (have < (c.earn.max || 1) && len >= (c.earn.min || 0)) pts += c.earn.pts; note = `Earns +${c.earn.pts} when it lasts ${c.earn.min || 1}+ minutes${(c.earn.max || 1) > 1 ? ` (up to ${c.earn.max} a day)` : ''}. Up to 30 minutes keeps your chain.`; }
       acts.push({ id: c.id, kind: 'cat', cat: c, name: c.name, icon: bkIcon(c), len, pts, note, long: bkEarn(c) });
     });
@@ -5223,14 +5253,14 @@
   }
   function nextStudyBlock() {
     const d = activePlanDate(), plan = resolvePlan(d), now = Date.now();
-    const cand = sortBlocks(plan.blocks).filter((b) => kindOf(b.type) === 'study' && !plan.skipped.includes(b.id) && !(plan.completed || []).includes(b.id) && blockActual(d, b.id) < blockDur(b) * 60 * 0.9);
+    const cand = sortBlocks(plan.blocks).filter((b) => skind(b) === 'study' && !plan.skipped.includes(b.id) && !(plan.completed || []).includes(b.id) && blockActual(d, b.id) < blockDur(b) * 60 * 0.9);
     return { d, b: cand.find((b) => blockTimes(d, b).endMs > now) || cand[0] || null };
   }
   function backToStudy() {
     if (data.timer) stopTimer(true, { quiet: true });
     const nb = nextStudyBlock();
     if (nb.b) { startFromBlock(nb.d, nb.b.id); return; }
-    const td = todayStr(), ls = live(data.sessions).filter((x) => x.date === td && kindOf(x.type) === 'study').sort((x, y) => y.start - x.start)[0];
+    const td = todayStr(), ls = live(data.sessions).filter((x) => x.date === td && skind(x) === 'study').sort((x, y) => y.start - x.start)[0];
     startTimer({ type: ls ? ls.type : 'study', topic: ls ? ls.topic : '', mode: 'stopwatch', minutes: 0 });
   }
   function backDialog() {
@@ -5283,6 +5313,7 @@
     lockApplied = on;
   }
   function render() {
+    skReset();
     refreshGoal();
     if (focusLocked() && ui.page !== 'today') { ui.page = 'today'; ui.date = todayStr(); }
     if (ui.page === 'habits' && window.matchMedia && matchMedia('(max-width: 860px)').matches) ui.page = 'today'; // Habits is a PC page
@@ -5660,7 +5691,7 @@
       const date = ttDate(), plan = resolvePlan(date), added = [];
       impItems().forEach((i) => {
         if (i.done || plan.blocks.some((b) => (b.topic || '').toLowerCase() === i.text.toLowerCase())) return;
-        if (live(data.sessions).some((s) => s.date === date && kindOf(s.type) === 'study' && s.topic.toLowerCase() === i.text.toLowerCase())) return;
+        if (live(data.sessions).some((s) => s.date === date && skind(s) === 'study' && s.topic.toLowerCase() === i.text.toLowerCase())) return;
         const b = addBlock(date, { topic: i.text, priority: i.prio || 'medium' }, true); if (b) added.push(b.id);
       });
       if (!added.length) { toast('Nothing to add, or no room left'); return; }
