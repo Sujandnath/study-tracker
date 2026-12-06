@@ -1308,3 +1308,9 @@ html:has(body.focus-lock), body.focus-lock, body.focus-lock #main { overflow: hi
 .hb-warn { flex: 1; min-width: 220px; background: #fff7e6; border: 1px solid #fde3a6; color: #92600a; border-radius: 12px; padding: 10px 14px; font-size: 13px; font-weight: 600; } .hb-warn.ok { background: #eefaf1; border-color: #bfe8cb; color: #17703a; }
 .hb-empty { text-align: center; padding: 34px 20px; } .hb-ideas { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 14px; }
 .hb-dchips { display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* v105: touch drag on the timetable */
+.tb.lift { z-index: 20; transform: scale(1.03); box-shadow: 0 10px 26px rgba(15, 23, 42, .28); opacity: .96; transition: transform .12s, box-shadow .12s; touch-action: none; }
+.drag-tip { position: fixed; z-index: 3000; transform: translateX(-50%); background: #0f172a; color: #fff; font-weight: 700; font-size: 14px; padding: 8px 14px; border-radius: 12px; pointer-events: none; box-shadow: 0 6px 18px rgba(15, 23, 42, .3); white-space: nowrap; }
+.bs-step { gap: 5px; }
+@media (pointer: coarse) { .tb-rs { height: 20px; } .tb-rs::after { bottom: 6px; width: 34px; height: 4px; } }

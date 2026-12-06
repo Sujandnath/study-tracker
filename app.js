@@ -2413,8 +2413,10 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 104, APP_DATE = '2 Dec 2026';
+  const APP_VERSION = 106, APP_DATE = '7 Dec 2026';
   const CHANGELOG = [
+    [106, '7 Dec', 'Night shift: the chain no longer resets at midnight. If you keep studying through it, Round 5 at 11:40 pm is followed by Round 6 and 7 after midnight, with the break bank carried over too. Each round pays on the day it is finished. A lost chain can now be bought back for 7 hours after your last study (before: until the end of the day); after that it is gone and the next study starts Round 1. Days up to 7 Dec are unchanged; this starts tonight.'],
+    [105, '6 Dec', 'Timetable on a phone. Press and hold a block until it lifts (short buzz), then drag it: it snaps to 15 minutes, a label above your finger shows the new time, and dragging near the top or bottom edge scrolls the page. Dropping it on Tomorrow\'s topics saves it for later. A quick swipe still scrolls. The block sheet (tap a block) now has start and length steppers of 5, 15 and 30 minutes. The resize handle is bigger on touch screens.'],
     [104, '5 Dec', 'Reading in an outside-the-syllabus subject now keeps the chain going exactly like study: it counts toward rounds, the round bonus and the break bank. It is only left out of the daily goal, boss hours, subject goals and study points (Reading points instead).'],
     [103, '5 Dec', 'Subjects can be set as outside the syllabus (Topics & Presets > edit subject). Reading in such a subject (for example Other books) no longer counts as study: it is left out of the daily goal, the boss hours and subject goals (it still keeps the chain). It earns its own Reading points instead, at the percentage you choose (50% suggested). The rule applies only from the moment you set it. Earlier days keep their old points. A subject set as outside the syllabus is also dropped from the every-subject goals.'],
     [102, '4 Dec', 'New Habits page (PC only, under Journal). Add habits with an icon, a cue and the days they apply to. Tick each one on the list, or on the day squares of its 6-month map. Each habit shows its streak, best streak, last 30 days, total ticks and your best weekdays. A rest day never breaks a streak, and a banner warns you not to miss twice. Habits are tracked only; they do not earn points. They sync with your other devices.'],
@@ -2511,10 +2513,10 @@
         `Weekly: studying every subject during a week earns <b>+${v.allSubjects}</b>.`])}
       ${sec('Focus rounds', [
         `<b>60 minutes</b> of study, across any topics or blocks, is one round. Pauses do not count as breaks. <b>Studying past the hour just flows into the next round</b>: there is no forced break. Each finished hour <b>pays its reward at once</b>.`,
-        `<b>Break bank:</b> every finished hour banks <b>10 minutes</b> of break time (up to 60). Take it whenever you like, in one go or in pieces, with <b>Take a break</b>. It resets each day.`,
+        `<b>Break bank:</b> every finished hour banks <b>10 minutes</b> of break time (up to 60). Take it whenever you like, in one go or in pieces, with <b>Take a break</b>. It empties when the chain ends.`,
         `Coming back from a break: be back within <b>your bank + 5 minutes</b> (never less than 15) to keep the chain. The time you spend away is taken out of the bank. Example: after 2 hours you have 20 minutes banked, so you can be away up to 25 minutes.`,
-        `Reward from round 2: <b>+${v.roundBase}</b>, then <b>+${v.roundStep}</b> more for each round, up to <b>+${v.roundCap}</b>. Round 1 pays nothing; it starts the chain. A round's reward depends on its number in the chain, and it is counted per day.`,
-        `Away longer than that, the chain resets to Round 1 and the bank is emptied (you can restore it, see below). Before you finish Round 1 there is no chain yet: a break of 8 to 15 minutes keeps your minutes, longer loses them.`,
+        `Reward from round 2: <b>+${v.roundBase}</b>, then <b>+${v.roundStep}</b> more for each round, up to <b>+${v.roundCap}</b>. Round 1 pays nothing; it starts the chain. A round's reward depends on its number in the chain. <b>The chain does not reset at midnight</b>: if you keep studying through it, Round 5 at 11:40 pm is followed by Round 6 after midnight, and each round pays on the day it is finished.`,
+        `Away longer than that, the chain resets to Round 1 and the bank is emptied. You can restore it for <b>7 hours</b> after your last study; after that it is gone for good. Before you finish Round 1 there is no chain yet: a break of 8 to 15 minutes keeps your minutes, longer loses them.`,
         `<i>Days before 29 Nov 2026 keep the older rules (break after each hour, back within 15 minutes).</i>`,
         `<b>Restore your chain:</b> if you lose your chain after a full hour (any round, Round 1 too), you can pay to keep it, <b>any time the same day</b>. The price is <b>what the next round would pay</b> (at least 10), plus <b>5 for each full hour you were away beyond the first</b>, never more than 40 points, and <b>half price if you were at most 10 minutes past your limit</b>. Examples with your reward steps: ${restorePrice(1, 40, 15)} for Round 1, ${restorePrice(2, 60, 25)} for Round 2, ${restorePrice(4, 90, 25)} for Round 4 after 90 minutes away; ${restorePrice(4, 30, 25)} for Round 4 when you were only 5 minutes over. You can change the percentage in Points settings (Chain restore price). As many times as you need and only if you have the points. By default there is no daily limit and the price stays the same; in Points settings you can set a daily limit and a price increase for each extra restore the same day (Chain restore). You find it on the Focus chain card in Today’s goals, or in the question you get when you come back late. This also works on a chain you closed yourself with Last round ("Reopen the chain"): you carry on to the next round. Undoing the purchase in Spent brings the chain loss back.`,
         `<b>Skip break:</b> while a break or emergency break is running you can go back to studying at any time; only the time you actually spent is taken from the bank.`])}
@@ -3065,45 +3067,88 @@
       const m = (Date.now() - anchorMs(date)) / 60000;
       if (m >= 0 && m <= total) now = `<div class="tl-now" style="top:${m / 60 * TL_H}px"></div>`;
     }
-    return `<p class="note" style="margin-bottom:10px">Tap a block to start it, mark it done or change its length. Drag it to move it, or drag its bottom edge to resize.</p>
+    return `<p class="note" style="margin-bottom:10px">Tap a block to start it, mark it done or change it. Drag it to move it (on a phone, press and hold first), or drag its bottom edge to resize.</p>
       <div class="tl" style="height:${total / 60 * TL_H}px">${hoursHtml}<div class="tl-lane">${blk}${ghosts}${now}</div></div>`;
   }
 
-  // drag to move / resize on the timeline (mouse & pen; touch can resize, tap to edit)
-  let drag = null, justDragged = false;
-  document.addEventListener('pointerdown', (e) => {
-    if (ui.page !== 'timetable') return;
-    const tb = e.target.closest('.tb'); if (!tb) return;
-    const rs = !!e.target.closest('.tb-rs');
-    if (!rs && e.pointerType === 'touch') return;
-    const date = ttDate(), b = resolvePlan(date).blocks.find((x) => x.id === tb.dataset.id); if (!b) return;
-    drag = { id: b.id, date, rs, y0: e.clientY, s0: offMin(b.start), d0: blockDur(b), el: tb, moved: false, ns: offMin(b.start), nd: blockDur(b) };
+  // drag to move / resize on the timeline. Mouse and pen: press and drag. Touch: press and HOLD a block until it lifts, then drag
+  // (a quick swipe still scrolls the page); the bottom strip resizes at once. Touch snaps to 15 minutes and shows a label above the finger.
+  let drag = null, justDragged = false, press = null, scrollTick = null, dragTip = null;
+  const LONG_PRESS_MS = 420, scroller = () => document.querySelector('main') || document.scrollingElement;
+  const dragSnap = () => (drag && drag.touch ? 15 : 5);
+  function tipShow(x, y, text) {
+    if (!dragTip) { dragTip = document.createElement('div'); dragTip.className = 'drag-tip'; document.body.appendChild(dragTip); }
+    dragTip.textContent = text; dragTip.style.left = Math.min(window.innerWidth - 90, Math.max(90, x)) + 'px'; dragTip.style.top = Math.max(12, y - 74) + 'px';
+  }
+  function tipHide() { if (dragTip) { dragTip.remove(); dragTip = null; } }
+  function startDrag(tb, rs, e, touch) {
+    const date = ttDate(), b = resolvePlan(date).blocks.find((x) => x.id === tb.dataset.id); if (!b) return false;
+    const sc = scroller();
+    drag = { id: b.id, date, rs, touch, y0: e.clientY, sc0: sc ? sc.scrollTop : 0, cx: e.clientX, cy: e.clientY, s0: offMin(b.start), d0: blockDur(b), el: tb, moved: false, ns: offMin(b.start), nd: blockDur(b) };
     try { tb.setPointerCapture(e.pointerId); } catch { /* ignore */ }
-    e.preventDefault();
-  });
-  document.addEventListener('pointermove', (e) => {
+    return true;
+  }
+  function updateDrag() {
     if (!drag) return;
-    const dy = e.clientY - drag.y0;
+    const sc = scroller(), dy = (drag.cy - drag.y0) + (sc ? sc.scrollTop - drag.sc0 : 0);
     if (Math.abs(dy) > 3) drag.moved = true;
     if (!drag.moved) return;
-    const mins = Math.round(dy / TL_H * 60 / 5) * 5;
+    const sn = dragSnap(), mins = Math.round(dy / TL_H * 60 / sn) * sn;
     if (drag.rs) { drag.nd = Math.min(1440, Math.max(5, drag.d0 + mins)); drag.ns = drag.s0; drag.el.style.height = Math.max(22, drag.nd / 60 * TL_H) + 'px'; }
     else { drag.ns = Math.min(1435, Math.max(0, drag.s0 + mins)); drag.nd = drag.d0; drag.el.style.top = drag.ns / 60 * TL_H + 'px'; }
+    let card = null;
     if (!drag.rs) { // dragging a block onto the "Tomorrow's topics" card saves it for later
-      const under = document.elementFromPoint(e.clientX, e.clientY), card = under && under.closest ? under.closest('.card.ms') : null;
+      const under = document.elementFromPoint(drag.cx, drag.cy); card = under && under.closest ? under.closest('.card.ms') : null;
       drag.over = !!card;
       document.querySelectorAll('.card.ms').forEach((c) => c.classList.toggle('ms-drop', c === card));
     }
-    const lab = drag.el.querySelector('span');
-    if (lab) lab.textContent = `${fromMin(anchorMin() + drag.ns)}–${fromMin(anchorMin() + drag.ns + drag.nd)}`;
+    const label = `${fromMin(anchorMin() + drag.ns)}–${fromMin(anchorMin() + drag.ns + drag.nd)}`;
+    const lab = drag.el.querySelector('span'); if (lab) lab.textContent = label;
+    if (drag.touch) tipShow(drag.cx, drag.cy, card ? 'Release to save for tomorrow' : label);
+  }
+  function autoScroll() { // dragging near the top or bottom edge scrolls the timetable
+    if (!drag || !drag.touch) return;
+    const sc = scroller(), h = window.innerHeight; if (!sc) return;
+    const v = drag.cy < 100 ? -Math.ceil((100 - drag.cy) / 8) : drag.cy > h - 100 ? Math.ceil((drag.cy - (h - 100)) / 8) : 0;
+    if (v) { sc.scrollTop += v; updateDrag(); }
+  }
+  function pressCancel() { if (press) { clearTimeout(press.timer); press = null; } }
+  document.addEventListener('pointerdown', (e) => {
+    if (ui.page !== 'timetable') return;
+    const tb = e.target.closest('.tb'); if (!tb) return;
+    const rs = !!e.target.closest('.tb-rs'), touch = e.pointerType === 'touch';
+    if (touch && !rs) { // wait for a long press; moving first means the person is scrolling
+      pressCancel();
+      press = { x: e.clientX, y: e.clientY, id: e.pointerId, tb, timer: setTimeout(() => {
+        const pr = press; press = null; if (!pr || drag) return;
+        if (!startDrag(pr.tb, false, { clientX: pr.x, clientY: pr.y, pointerId: pr.id }, true)) return;
+        drag.moved = true; pr.tb.classList.add('lift'); tipShow(pr.x, pr.y, `${pr.tb.querySelector('span') ? pr.tb.querySelector('span').textContent : ''}`);
+        try { navigator.vibrate && navigator.vibrate(18); } catch { /* ignore */ }
+        clearInterval(scrollTick); scrollTick = setInterval(autoScroll, 16);
+      }, LONG_PRESS_MS) };
+      return;
+    }
+    if (!startDrag(tb, rs, e, touch)) return;
+    e.preventDefault();
   });
+  document.addEventListener('pointermove', (e) => {
+    if (press) { if (Math.abs(e.clientX - press.x) > 9 || Math.abs(e.clientY - press.y) > 9) pressCancel(); return; }
+    if (!drag) return;
+    drag.cx = e.clientX; drag.cy = e.clientY; updateDrag();
+  });
+  // once a block is lifted the finger must move the block, not the page
+  document.addEventListener('touchmove', (e) => { if (drag && drag.touch && !drag.rs) e.preventDefault(); }, { passive: false });
+  document.addEventListener('contextmenu', (e) => { if (e.target.closest && e.target.closest('.tb')) e.preventDefault(); });
   const endDrag = () => {
+    pressCancel(); clearInterval(scrollTick); scrollTick = null; tipHide();
     if (!drag) return;
     const d = drag; drag = null;
     document.querySelectorAll('.card.ms.ms-drop').forEach((c) => c.classList.remove('ms-drop'));
+    d.el.classList.remove('lift');
     if (!d.moved) return;
     justDragged = true; setTimeout(() => { justDragged = false; }, 120);
     if (d.over && !d.rs) { parkBlock(d.date, d.id); return; }
+    if (d.ns === d.s0 && d.nd === d.d0) { render(); return; }
     savePlan(d.date, (next) => {
       const b = next.blocks.find((x) => x.id === d.id);
       if (b) { b.start = fromMin(anchorMin() + d.ns); b.end = fromMin(anchorMin() + d.ns + d.nd); }
@@ -3139,12 +3184,20 @@
         <div class="modal" role="dialog" aria-label="Block">
           <h3>${esc(b.topic || defaultLabel(b.type))}</h3>
           <p class="note" style="margin:-6px 0 12px">${b.start}–${b.end} · ${fmtDur(dur)} · ${st.label}${act}</p>
-          <div class="field"><label>Length</label><div class="dchips">${DUR_PRESETS.map(([m, l]) => `<button class="dchip ${dur === m ? 'on' : ''}" data-action="bs-dur" data-id="${id}" data-m="${m}">${l}</button>`).join('')}</div></div>
+          <div class="field"><label>Start <b>${b.start}</b></label><div class="dchips bs-step">${[-30, -15, -5, 5, 15, 30].map((m) => `<button class="dchip" data-action="bs-shift" data-id="${id}" data-m="${m}">${m > 0 ? '+' : '−'}${Math.abs(m)}</button>`).join('')}</div></div>
+          <div class="field"><label>Length <b>${fmtDur(dur)}</b></label><div class="dchips bs-step">${[-30, -15, -5, 5, 15, 30].map((m) => `<button class="dchip" data-action="bs-grow" data-id="${id}" data-m="${m}">${m > 0 ? '+' : '−'}${Math.abs(m)}</button>`).join('')}</div><div class="dchips" style="margin-top:6px">${DUR_PRESETS.map(([m, l]) => `<button class="dchip ${dur === m ? 'on' : ''}" data-action="bs-dur" data-id="${id}" data-m="${m}">${l}</button>`).join('')}</div></div></div>
           ${(() => { const ns = b.topic ? topicNotes(b.topic) : []; return ns.length ? `<div class="field"><label>💬 Notes from your sessions</label>${notesList(ns)}</div>` : ''; })()}
           ${st.act > 0 || st.key === 'skipped' ? '' : '<p class="note" style="margin-bottom:10px">Start it to track the time. Once you have studied some of it you can mark it done.</p>'}
           <div class="foot wrap">${btn.join('')}<button class="btn" data-action="modal-close">Close</button></div>
         </div>
       </div>`;
+  }
+  // sheet steppers: move the start or change the length by a few minutes, then reopen the sheet
+  function nudgeBlock(id, dStart, dLen) {
+    const date = ttDate(), b = resolvePlan(date).blocks.find((x) => x.id === id); if (!b) return;
+    const d = Math.min(1440, Math.max(5, blockDur(b) + dLen)), st = Math.min(1440 - d, Math.max(0, offMin(b.start) + dStart));
+    savePlan(date, (next) => { const x = next.blocks.find((y) => y.id === id); if (x) { x.start = fromMin(anchorMin() + st); x.end = fromMin(anchorMin() + st + d); } });
+    blockSheet(date, id);
   }
   function setBlockLen(date, id, m) {
     savePlan(date, (next) => { const b = next.blocks.find((x) => x.id === id); if (b) b.end = fromMin(toMin(b.start) + m); });
@@ -4238,7 +4291,7 @@
         if (subs.every((s) => covered.has(s.id))) add('Every subject studied this week', v.allSubjects, 'earn');
       }
       if (v.routineCap > 0) { let room = v.routineCap; routineInfo(list, isToday ? tm : null).forEach((r) => { const p = Math.min(room, r.n * r.c.earn.pts); if (p > 0) { add(`Routine: ${r.c.name}${r.n > 1 ? ' ×' + r.n : ''}`, p, 'earn'); room -= p; } }); }
-      if (v.roundBase > 0) roundsOf(list, isToday ? tm : null).events.forEach((e) => add(`Focus round ${e.k}${e.last ? ' (last round)' : ' done'}`, e.pts, 'earn'));
+      if (v.roundBase > 0) roundsOfDay(d, list, isToday ? tm : null).events.forEach((e) => add(`Focus round ${e.k}${e.last ? ' (last round)' : ' done'}`, e.pts, 'earn'));
       let subMiss = [];
       if (subs.length >= 2 && d >= (cfg.subjFrom || start) && (v.subjDay > 0 || v.missSubject > 0)) {
         const ss = new Map(subs.map((x) => [x.id, 0]));
@@ -4827,7 +4880,7 @@
   const ROUND_EARLY = 3300, ROUND_EARLY_FROM = 2700; // 'Break now': counts as a full round from 55 min, offered from 45 min
   const ROUND_EM_N = 3, emLen = () => 1800, emMax = () => 2100, emGap = () => 3000;
   const emNowTest = (ems, last) => ems.some((t0) => t0 >= last - 120000);
-  const CHAIN_WIN = 86400, LATE_ASK_WIN = 3600; // a lost chain can be bought back any time today; the question on return is asked up to 60 minutes late
+  const CHAIN_WIN = 25200, LATE_ASK_WIN = 3600, CARRY_AFTER = '2026-12-07'; // v106: a lost chain can be bought back for 7 hours after the last study; from 8 Dec the chain carries across midnight
   // twice what the next round would have paid (20 to 80), plus 10 for each full hour away beyond the first (still at most 80)
   // what the next round would pay (x the setting, 100% by default), +5 for each full hour away beyond the first, at least 10, at most 40.
   // Up to 10 minutes past the limit costs half (a few minutes over should not cost a whole round).
@@ -4909,9 +4962,23 @@
     if (d < BANK_FROM) { const r = roundsOfOld(sessList, tmLive); r.bankOn = false; r.bank = 0; r.bankLeft = 0; r.allow = ROUND_RET; return r; }
     return roundsOfBank(sessList, tmLive);
   }
-  function roundsOfBank(sessList, tmLive) {
-    const it = sessList.filter((s) => kindOf(s.type) === 'study' && s.seconds >= 60).map((s) => ({ st: s.start, sec: s.seconds, en: s.start + (s.seconds + (s.pausedSec || 0)) * 1000, last: !!s.lastRound, eb: !!s.emBefore }));
-    if (tmLive && kindOf(tmLive.type) === 'study') it.push({ st: tmLive.startWall, sec: Math.round(elapsedMs(tmLive) / 1000), en: Date.now(), last: !!tmLive.lastRound, eb: !!tmLive.emBefore });
+  // v106: the chain does not reset at midnight. For a day after CARRY_AFTER the rounds are worked out over the whole stretch of study that leads into it
+  // (back to the last gap longer than the 7 hour buy-back window), and only that day's rewards and log rows are kept.
+  function roundsOfDay(d, list, tmLive) {
+    if (d <= CARRY_AFTER) return roundsOf(list, tmLive);
+    const all = live(data.sessions), study = all.filter((s) => kindOf(s.type) === 'study' && s.seconds >= 60 && s.date <= d);
+    const mine = study.filter((s) => s.date === d).map((s) => s.start);
+    if (tmLive && kindOf(tmLive.type) === 'study') mine.push(tmLive.startWall);
+    let cur = mine.length ? Math.min(...mine) : (d === todayStr() ? Date.now() : null);
+    if (cur === null) return roundsOf(list, tmLive);
+    study.filter((s) => s.date < d && s.date >= CARRY_AFTER).map((s) => ({ st: s.start, en: s.start + (s.seconds + (s.pausedSec || 0)) * 1000 })).sort((a, b) => b.st - a.st).some((x) => { if ((cur - x.en) / 1000 > CHAIN_WIN + 3600) return true; if (x.st < cur) cur = x.st; return false; });
+    const stream = all.filter((s) => s.date <= d && s.start >= cur - 3600000 && s.date >= CARRY_AFTER);
+    return roundsOfBank(stream, tmLive, { day: d });
+  }
+  function roundsOfBank(sessList, tmLive, opts) {
+    const day = opts && opts.day; // v106: a carried chain is worked out over several days, but only this day's rewards and log rows are kept
+    const it = sessList.filter((s) => kindOf(s.type) === 'study' && s.seconds >= 60).map((s) => ({ st: s.start, sec: s.seconds, en: s.start + (s.seconds + (s.pausedSec || 0)) * 1000, last: !!s.lastRound, eb: !!s.emBefore, d: s.date }));
+    if (tmLive && kindOf(tmLive.type) === 'study') it.push({ st: tmLive.startWall, sec: Math.round(elapsedMs(tmLive) / 1000), en: Date.now(), last: !!tmLive.lastRound, eb: !!tmLive.emBefore, d: todayStr() });
     it.sort((a, b) => a.st - b.st);
     // the same minutes can never count twice: a session (or a copy of the running timer) that overlaps an earlier one only counts for the part after it
     for (let i = 1, end = it.length ? it[0].en : 0; i < it.length; i++) {
@@ -4929,7 +4996,7 @@
     const rtFree = (list) => Math.min(ROUND_EM_MAX, list.filter((r) => !r.w).reduce((n, r) => n + r.sec, 0)) + Math.min(ROUND_WORK_FREE, list.filter((r) => r.w).reduce((n, r) => n + r.sec, 0));
     const crs = live(data.redemptions).filter((r) => r.chainRestore).map((r) => r.after), cbAt = (l) => crs.some((c) => Math.abs(c - l) <= 120000);
     let parts = [], k = 1, acc = 0, last = null, closed = null, emN = 0, maxK = 1, doneN = 0, bank = 0, rstart = null; const events = [], log = [];
-    const rowRound = (how, pts, en) => log.push({ t: 'round', k, st: rstart !== null ? rstart : last, en: en === undefined ? last : en, min: acc, how, pts: pts === undefined ? roundPts(k) : pts });
+    const rowRound = (how, pts, en) => log.push({ t: 'round', ms: en === undefined ? last : en, k, st: rstart !== null ? rstart : last, en: en === undefined ? last : en, min: acc, how, pts: pts === undefined ? roundPts(k) : pts });
     const reset = () => { k = 1; acc = 0; bank = 0; emN = 0; parts = []; rstart = null; };
     it.forEach((x) => {
       closed = null;
@@ -4947,7 +5014,7 @@
           else if (rt) { /* free */ }
           else if (eff < ROUND_BRK) { /* what is left after the meal or shower is too short to count */ }
           else if (eff <= allow || cb) bank = Math.max(0, bank - eff);
-          else { if (k >= 2) { log.push({ t: 'end', k: k - 1, why: 'late', last, at: x.st, gapMin: Math.round(eff / 60), lim: Math.round(allow / 60), restorable: gap <= CHAIN_WIN }); } reset(); }
+          else { if (k >= 2) { log.push({ t: 'end', k: k - 1, why: 'late', last, at: x.st, gapMin: Math.round(eff / 60), lim: Math.round(allow / 60), restorable: gap <= CHAIN_WIN, ms: x.st }); } reset(); }
         }
       }
       maxK = Math.max(maxK, k);
@@ -4956,19 +5023,20 @@
       let left = x.sec; // minutes flow into the current round and spill into the next one
       const scale = x.sec > 0 ? (x.en - x.st) / (x.sec * 1000) : 1;
       while (acc + left >= ROUND_SEC) {
-        left -= ROUND_SEC - acc; acc = ROUND_SEC; const p = roundPts(k); if (p) events.push({ k, pts: p });
+        left -= ROUND_SEC - acc; acc = ROUND_SEC; const p = roundPts(k);
         const endMs = Math.min(x.en, Math.round(x.st + (x.sec - left) * 1000 * scale));
+        if (p && !(day && x.d <= CARRY_AFTER)) events.push({ k, pts: p, t: endMs });
         rowRound('done', undefined, endMs); doneN++; bank = Math.min(BANK_MAX, bank + BANK_PER); k++; acc = 0; parts = []; rstart = endMs; maxK = Math.max(maxK, k);
       }
       acc += left;
       if (x.last && acc >= ROUND_SEC / 2) { // last round: at least half an hour of it, topic finished. Pays in proportion to the time
-        const p = Math.round(roundPts(k) * Math.min(1, acc / ROUND_SEC)); if (p) events.push({ k, pts: p, last: true });
+        const p = Math.round(roundPts(k) * Math.min(1, acc / ROUND_SEC)); if (p && !(day && x.d <= CARRY_AFTER)) events.push({ k, pts: p, last: true, t: last });
         if (cbAt(last)) { rowRound('last', p); k++; acc = 0; parts = []; rstart = null; bank = Math.min(BANK_MAX, bank + BANK_PER); }
         else { closed = { k, pts: p, sec: acc }; rowRound('last', p); reset(); }
       }
     });
     let late = null, bankLeft = bank, emSec = 0;
-    if (last !== null && !(tmLive && kindOf(tmLive.type) === 'study')) {
+    if (last !== null && !(tmLive && kindOf(tmLive.type) === 'study') && !(day && day !== todayStr())) {
       const away = (Date.now() - last) / 1000, allowNow = allowSec(bank);
       const rtIn = rts.filter((r) => r.t0 >= last - 120000), awayX = rtIn.length ? Math.max(0, away - rtFree(rtIn)) : away; // time away without the meal or shower
       const rtNow = rtIn.some((r) => !r.w) && away <= ROUND_EM_MAX, cbNow = k >= 2 && away <= CHAIN_WIN && cbAt(last), emRun = emNowTest(ems, last);
@@ -4978,12 +5046,13 @@
       if (nRun >= 1 && emRun && away <= nRun * emGap(emN)) { emSec = nRun * emGap(emN); emN += nRun; }
       else if (awayX >= ROUND_BRK && awayX > allowNow && !rtNow && !cbNow) {
         if (k >= 2) {
-          log.push({ t: 'end', k: k - 1, why: 'late', last, at: Date.now(), gapMin: Math.round(awayX / 60), lim: Math.round(allowNow / 60), restorable: true, now: true });
-          if (awayX <= allowNow + LATE_ASK_WIN) late = { k: k - 1, acc, last, canEm, canBuy: true, gapMin: Math.round(awayX / 60), lim: Math.round(allowNow / 60) };
+          log.push({ t: 'end', k: k - 1, why: 'late', last, at: Date.now(), gapMin: Math.round(awayX / 60), lim: Math.round(allowNow / 60), restorable: awayX <= CHAIN_WIN, now: true, ms: Date.now() });
+          if (awayX <= CHAIN_WIN) late = { k: k - 1, acc, last, canEm, canBuy: true, gapMin: Math.round(awayX / 60), lim: Math.round(allowNow / 60) };
         }
         reset(); bankLeft = 0;
       }
     }
+    if (day) { const on = (ms) => ms === undefined || ymd(new Date(ms)) === day; for (let i = log.length - 1; i >= 0; i--) if (!on(log[i].ms)) log.splice(i, 1); for (let i = events.length - 1; i >= 0; i--) if (!on(events[i].t)) events.splice(i, 1); }
     return { k, acc, events, parts, log, maxK, doneN, paid: false, lastEn: last, late, done: false, closed, emUsed: emN >= ROUND_EM_N, emN, emSec, emActive: !!(tmLive && tmLive.emergency), bank, bankLeft, allow: allowSec(bank), bankOn: true };
   }
   // routine logging: small rewards for categories that have "earn" set (meals, shower...), capped per day
@@ -4996,7 +5065,7 @@
   }
   const SUBJ_GRACE = 180, subjNeed = (v) => v.subjMin >= 10 ? v.subjMin * 60 - SUBJ_GRACE : v.subjMin * 60; // a subject within 3 minutes of its target still counts
   const emSecOf = (r) => r.emSec || emMax(Math.max(0, r.emN - 1)); // how long after your last study an emergency break (or two in a row) keeps the chain
-  const roundNow = () => { const t = todayStr(); return roundsOf(live(data.sessions).filter((s) => s.date === t), data.timer); };
+  const roundNow = () => { const t = todayStr(); return roundsOfDay(t, live(data.sessions).filter((s) => s.date === t), data.timer); };
   const hhmm = (ms) => new Date(ms).toTimeString().slice(0, 5);
   const rndText = () => {
     const r = roundNow(), t = data.timer;
@@ -5030,7 +5099,7 @@
   function chainStats() {
     const by = {}; live(data.sessions).forEach((x) => { if (kindOf(x.type) === 'study') (by[x.date] = by[x.date] || []).push(x); });
     const today = todayStr(), wk = addDays(today, -6), f14 = addDays(today, -13); let best = 1, bestWk = 1, n = 0, tot = 0;
-    Object.keys(by).forEach((d) => { if (d > today) return; const r = d === today ? roundNow() : roundsOf(by[d], null); best = Math.max(best, r.maxK); if (d >= wk) bestWk = Math.max(bestWk, r.maxK); if (d >= f14) { n++; tot += r.doneN; } });
+    Object.keys(by).forEach((d) => { if (d > today) return; const r = d === today ? roundNow() : roundsOfDay(d, by[d], null); best = Math.max(best, r.maxK); if (d >= wk) bestWk = Math.max(bestWk, r.maxK); if (d >= f14) { n++; tot += r.doneN; } });
     return { best, bestWk, avg: n ? tot / n : 0 };
   }
   // v90: the live part of the chain card (round progress, rewards ahead, bank, back-by countdown). Refreshed every second by tick().
@@ -5073,7 +5142,7 @@
       const price = restorePrice(endRow.k, endRow.gapMin, endRow.lim);
       if (restoreFull()) box = `<div class="ch-buy off"><span class="note">All ${ptv().restoreMax} chain restores used today</span></div>`;
       else if (pts.A < price) box = `<div class="ch-buy off"><span><b>Restore Round ${endRow.k}</b><br><span class="note">Costs ${price} points · you have ${pts.A}</span></span></div>`;
-      else box = `<div class="ch-buy"><span><b>Restore Round ${endRow.k}</b><br><span class="note">Back ${endRow.gapMin >= 120 ? Math.round(endRow.gapMin / 6) / 10 + ' h' : endRow.gapMin + ' min'} late · any time today</span></span><button class="btn sm" data-action="chain-restore" data-after="${endRow.last}" data-k="${endRow.k}" data-gap="${endRow.gapMin}" data-lim="${endRow.lim === undefined ? 15 : endRow.lim}">Restore · ${price} pts</button></div>`;
+      else box = `<div class="ch-buy"><span><b>Restore Round ${endRow.k}</b><br><span class="note">Back ${endRow.gapMin >= 120 ? Math.round(endRow.gapMin / 6) / 10 + ' h' : endRow.gapMin + ' min'} late · restore until ${hhmm(endRow.last + CHAIN_WIN * 1000)}</span></span><button class="btn sm" data-action="chain-restore" data-after="${endRow.last}" data-k="${endRow.k}" data-gap="${endRow.gapMin}" data-lim="${endRow.lim === undefined ? 15 : endRow.lim}">Restore · ${price} pts</button></div>`;
     }
     if (!endRow && closedRow) { // you closed the chain yourself with Last round: it can be bought back too
       const price = restorePrice(closedRow.k, 0, -1000);
@@ -5470,6 +5539,8 @@
     'bs-skip': (el) => { closeModal(); actions['tt-skip'](el); },
     'bs-edit': (el) => { closeModal(); actions['tt-edit'](el); },
     'bs-dur': (el) => { closeModal(); setBlockLen(ttDate(), el.dataset.id, +el.dataset.m); },
+    'bs-shift': (el) => nudgeBlock(el.dataset.id, +el.dataset.m, 0),
+    'bs-grow': (el) => nudgeBlock(el.dataset.id, 0, +el.dataset.m),
     'b-preset': (el) => { const st = $('#b-start'), en = $('#b-end'); if (!st || !en || !st.value) return; en.value = fromMin(toMin(st.value) + +el.dataset.m); updateBlockDur(); },
     'tt-suggest': () => {
       if (ttDate() !== activePlanDate()) { toast('Suggestions are for today only'); return; }
