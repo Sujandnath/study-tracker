@@ -590,6 +590,7 @@
   function pauseTimer() {
     const t = data.timer; if (!t || !t.startedAt) return;
     const study = isStudyTimer(t);
+    t.pauseFree = study && roundNow().k === 1; // v107: a pause taken in Round 1 of a chain is free (no round reward yet, and no break to take)
     t.accumulatedMs = elapsedMs(t); t.startedAt = null; t.pausedAt = study ? Date.now() : null; t.pauseAlerted = false; t.overAlerted = false; data.timerUpdatedAt = Date.now();
     if (study) ui.tAnim = 'pause'; persist(true); render();
   }
@@ -599,7 +600,7 @@
     const start = t.pausedAt, ms = Date.now() - start;
     t.pausedAt = null; t.pauseAlerted = false; t.overAlerted = false;
     if (ms < 60000) return null;
-    const rec = touch({ id: uid(), date: sessionDate(t.type, start, 0), start, seconds: Math.round(ms / 1000), reason: '', topic: t.topic || defaultLabel(t.type), type: t.type, sessionId: t.id ? 'tm-' + t.id : '' });
+    const rec = touch({ id: uid(), date: sessionDate(t.type, start, 0), start, seconds: Math.round(ms / 1000), reason: '', topic: t.topic || defaultLabel(t.type), type: t.type, sessionId: t.id ? 'tm-' + t.id : '', free: !!t.pauseFree });
     data.pauses.push(rec);
     t.pauseSec = (t.pauseSec || 0) + rec.seconds; t.pauseN = (t.pauseN || 0) + 1;
     return rec;
@@ -764,8 +765,8 @@
       const pc = $('#pclock'); if (pc) pc.textContent = pmm(ps);
       const fg = $('#pfg'); if (fg) fg.style.strokeDashoffset = (339.3 * (1 - Math.min(1, allowed ? frac : Math.min(1, ps / 900)))).toFixed(1);
       const panel = $('#ppanel'); if (panel) panel.className = 'pause-panel ' + (!allowed ? 'ok' : frac >= 1 ? 'over' : frac >= 0.75 ? 'warn' : 'ok');
-      const pfee = ptv().pauseFee, pfn = Math.floor(ps / 60) * pfee;
-      const pn = $('#pnote'); if (pn && pfee > 0) { pn.textContent = ps < 60 ? `free for the first minute` : `−${pfn} pts so far`; pn.classList.toggle('fee', ps >= 60); } else if (pn) pn.textContent = !allowed ? (ps < 60 ? 'under a minute is not logged' : 'being logged') : frac >= 1 ? 'over your pause budget' : `${short(Math.max(0, Math.round(used)))} of ${short(Math.round(allowed))} budget`;
+      const pfee = t.pauseFree ? 0 : ptv().pauseFee, pfn = Math.floor(ps / 60) * pfee;
+      const pn = $('#pnote'); if (pn && t.pauseFree && ptv().pauseFee > 0) pn.textContent = 'free in Round 1'; else if (pn && pfee > 0) { pn.textContent = ps < 60 ? `free for the first minute` : `−${pfn} pts so far`; pn.classList.toggle('fee', ps >= 60); } else if (pn) pn.textContent = !allowed ? (ps < 60 ? 'under a minute is not logged' : 'being logged') : frac >= 1 ? 'over your pause budget' : `${short(Math.max(0, Math.round(used)))} of ${short(Math.round(allowed))} budget`;
       const lp = longPauseMin();
       if (lp && !t.pauseAlerted && ps >= lp * 60) {
         t.pauseAlerted = true; t.overAlerted = true; persist(true);
@@ -792,7 +793,7 @@
     }
 
     mini.hidden = false; mini.classList.toggle('paused', !t.startedAt); mini.classList.toggle('on-today', ui.page === 'today');
-    const miniFee = paused && ptv().pauseFee > 0 && ps >= 60 ? ` · −${Math.floor(ps / 60) * ptv().pauseFee}` : '';
+    const miniFee = paused && !t.pauseFree && ptv().pauseFee > 0 && ps >= 60 ? ` · −${Math.floor(ps / 60) * ptv().pauseFee}` : '';
     mini.innerHTML = `<div class="m-top"><span class="pulse ${t.startedAt ? '' : 'paused'}"></span>${t.startedAt ? 'Running' : 'Paused' + (paused ? ' · ' + pmm(ps) + miniFee : '')}</div>
       <div class="m-clock">${hms(shown)}</div><div class="m-topic">${esc(t.topic || defaultLabel(t.type))}</div>`;
 
@@ -1686,7 +1687,7 @@
             <button class="btn big primary" data-action="stop">${kindOf(t.type) === 'sleep' ? 'Woke up &amp; save' : 'Stop &amp; save'}</button>
             <button class="btn big danger" data-action="discard">Discard</button>
           </div>
-          ${isStudyTimer(t) && t.startedAt && ptv().pauseFee > 0 ? `<div class="note pause-cost">Pausing costs ${ptv().pauseFee} points per minute</div>` : ''}
+          ${isStudyTimer(t) && t.startedAt && ptv().pauseFee > 0 ? `<div class="note pause-cost">${roundNow().k === 1 ? 'Pausing is free in Round 1' : `Pausing costs ${ptv().pauseFee} points per minute`}</div>` : ''}
           <input type="text" data-bind="run-comment" placeholder="Add a comment (optional)" value="${esc(t.comment)}">
           <div class="timer-extra">
             <button class="linkbtn" data-action="switch-topic">⇄ Switch topic</button>
@@ -2413,8 +2414,10 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 106, APP_DATE = '7 Dec 2026';
+  const APP_VERSION = 108, APP_DATE = '7 Dec 2026';
   const CHANGELOG = [
+    [108, '7 Dec', 'The Active break in the break picker is now a free workout: up to 60 minutes of it keeps your chain and does not use the break bank (before, only a workout you logged yourself was free). The picker shows "free workout" and the right back-by time, and the timer counts the same way.'],
+    [107, '7 Dec', 'Pausing is free in Round 1 of a chain (no round reward yet, and no break to take). A pause you start in Round 2 or later still costs the pause fee. The timer shows "Pausing is free in Round 1" while it applies.'],
     [106, '7 Dec', 'Night shift: the chain no longer resets at midnight. If you keep studying through it, Round 5 at 11:40 pm is followed by Round 6 and 7 after midnight, with the break bank carried over too. Each round pays on the day it is finished. A lost chain can now be bought back for 7 hours after your last study (before: until the end of the day); after that it is gone and the next study starts Round 1. Days up to 7 Dec are unchanged; this starts tonight.'],
     [105, '6 Dec', 'Timetable on a phone. Press and hold a block until it lifts (short buzz), then drag it: it snaps to 15 minutes, a label above your finger shows the new time, and dragging near the top or bottom edge scrolls the page. Dropping it on Tomorrow\'s topics saves it for later. A quick swipe still scrolls. The block sheet (tap a block) now has start and length steppers of 5, 15 and 30 minutes. The resize handle is bigger on touch screens.'],
     [104, '5 Dec', 'Reading in an outside-the-syllabus subject now keeps the chain going exactly like study: it counts toward rounds, the round bonus and the break bank. It is only left out of the daily goal, boss hours, subject goals and study points (Reading points instead).'],
@@ -2535,7 +2538,7 @@
         `<b>Move goal:</b> <b>${v.moveMin} minutes</b> of workout in a day earns <b>+${v.move}</b>. A session counts when its name or category has workout, exercise, gym, yoga, fitness, walk, run, jog, stretch, cardio, cycling, swim or sport in it. Workout time also pays ${v.workout30} points per 30 minutes (up to ${v.workoutMax} blocks a day).`,
         `A day without it costs <b>−${v.missMove}</b>, never on a rest day, from ${cfg.movePenFrom ? fmtLong(cfg.movePenFrom) : 'tomorrow'}. All penalties together are capped at −${v.cap} a day.`,
         `<b>Fuel bonus:</b> on days you reach the Move goal, your study-minute points get <b>+${v.fuel}%</b>.`,
-        `<b>Active break:</b> when a focus round ends you can start a 10 minute <b>active break</b> (stretching, a walk, exercises) instead of a normal break. It counts as your break, earns <b>+${v.activeBrk}</b> when it lasts 8+ minutes (up to ${v.activeMax} a day), and its minutes count toward the Move goal.`])}
+        `<b>Active break:</b> when a focus round ends you can start an <b>active break</b> (stretching, a walk, exercises, up to 60 minutes) instead of a normal break. <b>Up to an hour of it is free: it does not use your break bank and does not break your chain.</b> It counts as your break, earns <b>+${v.activeBrk}</b> when it lasts 8+ minutes (up to ${v.activeMax} a day), and its minutes count toward the Move goal.`])}
       ${sec('Routine logging', [
         `Logging routine activities (meals, shower and any category with a reward set) earns small points, up to <b>${v.routineCap} a day</b>. Set each category's reward and minimum time in Topics & Presets.`,
         `<b>Choosing a break:</b> when a focus round ends you pick what the break is: a plain break, an active break, or any activity you have set up (meals, shower, meditation, or your own, such as a call home). Each one pays by its own rules above. In Topics & Presets tick <b>Offer as a break option</b> on a category to add it, and set its length and icon. Activities that earn a reward can run up to 30 minutes without using an emergency break; the others stay within 10 minutes so your chain is safe.`])}
@@ -2544,7 +2547,7 @@
         ...(v.bedBonus > 0 ? [`<b>Early bedtime:</b> a sleep entry that starts between 6 pm and <b>${clock12(v.bedBy)}</b> and lasts at least <b>${v.bedMinH} hours</b> earns another <b>+${v.bedBonus}</b>, once a day. A later bedtime earns nothing extra, and there is no penalty for it.`] : [])])}
       ${sec('Pauses', [
         `Your pause budget is <b>${st.pauseBudget || 0} minutes per hour</b> of session (0 means off), and you get a reminder when a single pause lasts <b>${st.longPause || 0} minutes</b>.`,
-        ...(v.pauseFee > 0 ? [`<b>Pause fee:</b> pausing a study timer costs <b>${v.pauseFee} points for every full minute</b> you stay paused. Under a minute is free. The fee comes out of what you have earned that day and never takes the day below 0, not on a rest day. Emergency breaks and normal breaks are free, and discarding a timer does not charge a fee.`] : [])])}
+        ...(v.pauseFee > 0 ? [`<b>Pause fee:</b> pausing a study timer costs <b>${v.pauseFee} points for every full minute</b> you stay paused. Under a minute is free, and so is any pause you start during <b>Round 1</b> of a chain (no round reward yet, and no break to take). The fee comes out of what you have earned that day and never takes the day below 0, not on a rest day. Emergency breaks and normal breaks are free, and discarding a timer does not charge a fee.`] : [])])}
       ${sec('Rewards and prices', [
         `Points buy rewards. You can borrow up to <b>${v.loanMax.toLocaleString('en-IN')}</b> points: a <b>${v.loanFee}%</b> fee is added once and the debt never grows after that.`,
         `<b>Levels</b> come from your lifetime points and never go down: ${LEVELS.map(([n, p]) => `${n} (${p.toLocaleString('en-IN')})`).join(', ')}.`,
@@ -4151,7 +4154,7 @@
     let first = start;
     studyDays.forEach((d) => { if (d < first) first = d; });
     const bc = bossCtx();
-    const pauseMin = {}; live(data.pauses).forEach((p) => { if (p.start >= PAUSE_FEE_FROM) pauseMin[p.date] = (pauseMin[p.date] || 0) + Math.floor(p.seconds / 60); });
+    const pauseMin = {}; live(data.pauses).forEach((p) => { if (p.start >= PAUSE_FEE_FROM) if (!p.free) pauseMin[p.date] = (pauseMin[p.date] || 0) + Math.floor(p.seconds / 60); });
     const studyBy = {}, wakeBy = {}, topicDates = new Map(), mocks = [];
     const mockScore = (t) => { const m = /(\d+(?:\.\d+)?)\s*(?:%|\/\s*(\d+(?:\.\d+)?))/.exec(t || ''); if (!m) return null; const x = parseFloat(m[1]); return m[2] ? x / parseFloat(m[2]) * 100 : x; };
     const isMock = (s) => skind(s) === 'study' && /\b(mock|test)\b/i.test(s.topic || '');
@@ -4301,7 +4304,7 @@
         if (!subMiss.length && v.subjDay > 0) add('Every subject studied today', v.subjDay, 'earn');
       }
       if (v.pauseFee > 0 && !isRest(d)) { // pausing a study timer costs points per full minute, taken from what the day has earned (never below 0)
-        const n = (pauseMin[d] || 0) + (isToday && tm && tm.pausedAt && !tm.startedAt && tm.pausedAt >= PAUSE_FEE_FROM ? Math.floor((now - tm.pausedAt) / 60000) : 0);
+        const n = (pauseMin[d] || 0) + (isToday && tm && tm.pausedAt && !tm.startedAt && !tm.pauseFree && tm.pausedAt >= PAUSE_FEE_FROM ? Math.floor((now - tm.pausedAt) / 60000) : 0);
         if (n > 0) { const raw = n * v.pauseFee, fee = Math.min(raw, Math.max(0, items.reduce((a, i) => a + i.pts, 0))); add(`Paused ${n} min${fee < raw ? ' (capped at what you earned today)' : ''}`, -fee, 'pen'); }
       }
       const earned = items.reduce((n, i) => n + i.pts, 0);
@@ -4990,7 +4993,7 @@
     const ems = sessList.filter((s) => s.emergency).map((s) => s.start);
     if (tmLive && tmLive.emergency) ems.push(tmLive.startWall);
     const rcat = new Set(live(data.categories).filter((c) => c.earn && c.earn.pts > 0 && c.kind === 'neutral').map((c) => c.id));
-    const isWo = (s) => kindOf(s.type) === 'neutral' && isWorkout(s); // a workout (not the 10 minute active break): up to an hour of it is free between rounds
+    const isWo = (s) => (kindOf(s.type) === 'neutral' && isWorkout(s)) || (kindOf(s.type) === 'break' && !!s.active); // v107: the Active break from the break picker is a workout too: a workout (not the 10 minute active break): up to an hour of it is free between rounds
     const rts = sessList.filter((s) => (rcat.has(s.type) || isWo(s)) && !s.emergency && s.seconds >= (isWo(s) ? 300 : 60)).map((s) => ({ t0: s.start, sec: s.seconds, w: isWo(s) }));
     if (tmLive && (rcat.has(tmLive.type) || isWo(tmLive)) && !tmLive.emergency && elapsedMs(tmLive) >= 60000) rts.push({ t0: tmLive.startWall, sec: Math.round(elapsedMs(tmLive) / 1000), w: isWo(tmLive) }); // a shower, meal or workout that is running right now counts too
     const rtFree = (list) => Math.min(ROUND_EM_MAX, list.filter((r) => !r.w).reduce((n, r) => n + r.sec, 0)) + Math.min(ROUND_WORK_FREE, list.filter((r) => r.w).reduce((n, r) => n + r.sec, 0));
@@ -5233,7 +5236,7 @@
   const BK_ICONS = [[/medit|mindful|breath|pranayam|dhyan/i, '🧘'], [/meal|breakfast|lunch|dinner|food|snack/i, '🍽️'], [/shower|bath/i, '🚿'], [/nap|sleep/i, '😴'], [/walk|run|jog|stretch|exercise|workout|gym|yoga|sport/i, '🚶'], [/call|phone|family|friend|home/i, '📞'], [/tea|coffee|chai/i, '☕'], [/music|song/i, '🎧'], [/read|book/i, '📖'], [/pray|puja/i, '🙏']];
   const bkIcon = (c) => c.brkIcon || (BK_ICONS.find(([re]) => re.test(c.name || '')) || [0, '🌿'])[1];
   const bkEarn = (c) => !!(c.earn && c.earn.pts > 0);
-  const retWin = (t, rs) => { const base = rs && rs.bankOn ? rs.allow : ROUND_RET; return t && t.roundBreak && t.type !== 'break' && bkEarn(cat(t.type)) ? Math.max(ROUND_EM_MAX, base) : base; }; // how long after your last study you may be back: 15 min, or 35 for a break with a rewarded activity (meal, shower...)
+  const retWin = (t, rs) => { const base = rs && rs.bankOn ? rs.allow : ROUND_RET; if (t && t.roundBreak && t.active && rs && rs.bankOn) return base + Math.min(ROUND_WORK_FREE, t.targetSec || 0); return t && t.roundBreak && t.type !== 'break' && bkEarn(cat(t.type)) ? Math.max(ROUND_EM_MAX, base) : base; }; // how long after your last study you may be back: 15 min, or 35 for a break with a rewarded activity (meal, shower...)
   const bkOn = (c) => c.kind === 'neutral' && (c.brk !== undefined ? !!c.brk : bkEarn(c) || isMeditation({ type: c.id, topic: '' }));
   const bkLen = (c) => { // rewarded activities may run up to 30 minutes (the chain allows 35); the others stay within the 15 minute window
     const dflt = /meal|breakfast|lunch|dinner|food/i.test(c.name || '') ? 20 : /shower|bath/i.test(c.name || '') ? 15 : 10;
@@ -5273,13 +5276,14 @@
     const maxLen = (x) => (x.kind === 'cat' ? 30 : 60);
     // v94: length, what it does to the bank, and one simple timeline
     const bankDet = (a, L, now, end) => {
-      const free = !!a.long, shortBrk = L < 8; let cls = 'ok', txt;
-      if (free) txt = '🆓 bank not used';
+      const wfree = a.kind === 'active' && L >= 5, free = !!a.long || wfree, shortBrk = L < 8; let cls = 'ok', txt;
+      if (wfree) txt = '🆓 free workout · bank not used';
+      else if (free) txt = '🆓 bank not used';
       else if (shortBrk) txt = 'bank untouched (under 8 min)';
       else if (L <= bankMin) txt = `🏦 bank ${bankMin} → ${bankMin - L} min`;
       else if (L <= allowM) { cls = 'warn'; txt = `🏦 bank ${bankMin} → 0 · uses ${L - bankMin} min of grace`; }
       else { cls = 'bad'; txt = rs.k >= 2 ? '⚠ chain would end' : 'no chain yet'; if (rs.k < 2) cls = 'ok'; }
-      const dlm = now + (free ? Math.max(ROUND_EM_MAX, rs.allow) : rs.allow) * 1000, cush = Math.round((dlm - end) / 60000);
+      const dlm = now + (wfree ? rs.allow + Math.min(ROUND_WORK_FREE, L * 60) : free ? Math.max(ROUND_EM_MAX, rs.allow) : rs.allow) * 1000, cush = Math.round((dlm - end) / 60000);
       const quick = [5, 10].concat(bankMin >= 5 && bankMin !== 5 && bankMin !== 10 && !free ? [bankMin] : []).filter((q) => q <= maxLen(a));
       return `<div class="bk-len"><button type="button" data-bklen="-5" aria-label="5 minutes shorter">−</button><b>${L} min</b><button type="button" data-bklen="5" aria-label="5 minutes longer">+</button>
           <span class="bk-q">${quick.map((q) => `<button type="button" class="${q === L ? 'on' : ''}" data-bkset="${q}">${q === bankMin && q !== 5 && q !== 10 ? 'All bank · ' + q : q}</button>`).join('')}</span></div>
@@ -5288,7 +5292,7 @@
         <div class="bk-cush ${cush < 0 ? 'bad' : ''}">${cush > 0 ? `${cush} min of cushion after the break` : cush === 0 ? 'back right when it ends' : 'longer than your allowance'}</div>`;
     };
     const draw = () => {
-      const a = acts[sel], L = lens[sel], now = Date.now(), end = now + L * 60000, dl = (rs.lastEn || now) + (rs.bankOn ? (a.long ? Math.max(ROUND_EM_MAX, rs.allow) : rs.allow) : (a.long ? ROUND_EM_MAX : ROUND_RET)) * 1000;
+      const a = acts[sel], L = lens[sel], now = Date.now(), end = now + L * 60000, dl = (rs.lastEn || now) + (rs.bankOn ? (a.kind === 'active' && lens[sel] >= 5 ? rs.allow + Math.min(ROUND_WORK_FREE, lens[sel] * 60) : a.long ? Math.max(ROUND_EM_MAX, rs.allow) : rs.allow) : (a.long ? ROUND_EM_MAX : ROUND_RET)) * 1000;
       const extra = [];
       if (t && !early) extra.push(['keep', 'Keep going: finish this block first']);
       if (t && early) extra.push(['keep', 'Keep studying']);
