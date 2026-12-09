@@ -568,7 +568,7 @@
       mode: spec.mode, targetSec: spec.mode === 'countdown' ? Math.round(spec.minutes * 60) : 0,
       accumulatedMs: 0, startedAt: Date.now(), startWall: Date.now(), comment: '', alerted: false,
       blockId: spec.blockId || null, planDate: spec.planDate || null, planSec: spec.mode === 'stopwatch' ? Math.round(spec.planSec || 0) : 0,
-      roundBreak: !!spec.roundBreak, emergency: !!spec.emergency, active: !!spec.active, ...(spec.subjectId ? { subjectId: spec.subjectId } : {})
+      roundBreak: !!spec.roundBreak, emergency: !!spec.emergency, active: !!spec.active, ...(spec.justTen ? { justTen: true } : {}), ...(spec.subjectId ? { subjectId: spec.subjectId } : {})
     };
     if (spec === ui.form) { ui.form.subjectId = ''; ui.form.subjOpen = false; }
     data.timerUpdatedAt = Date.now();
@@ -631,7 +631,7 @@
     if (!save) t.pausedAt = null;
     const secs = Math.round(elapsedMs(t) / 1000);
     let ask = null;
-    if (save && !quiet && t.blockId && secs >= 60) { // stopped early on a timetable block: was the topic finished?
+    if (save && !quiet && t.blockId && secs >= 60 && !(t.justTen && secs < 600)) { // stopped early on a timetable block: was the topic finished?
       const pl = resolvePlan(t.planDate), bb = pl.blocks.find((x) => x.id === t.blockId);
       if (bb && skind(bb) === 'study' && !pl.skipped.includes(bb.id) && !(pl.completed || []).includes(bb.id)) {
         const prior = live(data.sessions).filter((x) => x.planDate === t.planDate && x.blockId === t.blockId).reduce((n, x) => n + x.seconds, 0);
@@ -654,7 +654,7 @@
         id: sid, date: sessionDate(t.type, t.startWall, secs), start: t.startWall, seconds: secs,
         topic: name, type: t.type, priority: t.priority, comment: (t.comment || '').trim(),
         pausedSec: t.pauseSec || 0, pauses: t.pauseN || 0,
-        ...(t.lastRound ? { lastRound: true } : {}), ...(t.emergency ? { emergency: true } : {}), ...(t.active ? { active: true } : {}), ...(t.skipBrk ? { skipBrk: true } : {}), ...(t.emBefore ? { emBefore: true } : {}), ...(t.earlyBrk ? { earlyBrk: true } : {}),
+        ...(t.lastRound ? { lastRound: true } : {}), ...(t.emergency ? { emergency: true } : {}), ...(t.active ? { active: true } : {}), ...(t.justTen ? { justTen: true } : {}), ...(t.skipBrk ? { skipBrk: true } : {}), ...(t.emBefore ? { emBefore: true } : {}), ...(t.earlyBrk ? { earlyBrk: true } : {}),
         ...(t.blockId ? { blockId: t.blockId, planDate: t.planDate } : {})
       }));
       ensureTopic(t.topic, t.type, t.priority, t.subjectId);
@@ -662,7 +662,7 @@
       if (!quiet) toast(`Saved ${short(secs)} of ${name}`, restore);
       const after = () => {
         const stu = kindOf(t.type) === 'study';
-        if (!quiet && secs >= 60 && stu && (data.settings.askFocus !== false || prec)) setTimeout(() => finishCard(sid, prec && prec.id, restore), 0);
+        if (!quiet && secs >= 60 && stu && !(t.justTen && secs < 600) && (data.settings.askFocus !== false || prec)) setTimeout(() => finishCard(sid, prec && prec.id, restore), 0);
         else if (!quiet && stu) setTimeout(() => { if (!data.timer && !$('#modal-root').innerHTML && roundNow().acc >= ROUND_SEC) roundDialog(null); }, 0);
       };
       if (ask) setTimeout(() => completePrompt(ask.date, ask.b, ask.total, ask.dur, after), 0); else after();
@@ -702,7 +702,7 @@
 
   // A soft bell: a few sine partials with a quick attack and a long, quiet decay.
   // v110: every sound has its own switch (Settings > Sounds); 'sound' stays as the master switch
-  const SOUNDS = [['timerEnd', 'A countdown timer ends', 'Time is up for a countdown you started'], ['blockTime', 'A timetable block reaches its planned time', 'A stopwatch block hits the end of its slot'], ['roundDone', 'A round is completed', 'Each finished hour of the chain'], ['breakOffer', 'The break offer opens', 'When a round is done and it asks how you want to break'], ['chainWarn', '3 minutes left to keep the chain', 'Warning while you are on a break'], ['breakEnd', 'A break ends', 'Break or emergency break countdown finished, time to come back'], ['pauseLong', 'A pause has lasted too long', 'The long pause reminder']];
+  const SOUNDS = [['timerEnd', 'A countdown timer ends', 'Time is up for a countdown you started'], ['blockTime', 'A timetable block reaches its planned time', 'A stopwatch block hits the end of its slot'], ['roundDone', 'A round is completed', 'Each finished hour of the chain'], ['breakOffer', 'The break offer opens', 'When a round is done and it asks how you want to break'], ['chainWarn', '3 minutes left to keep the chain', 'Warning while you are on a break'], ['breakEnd', 'A break ends', 'Break or emergency break countdown finished, time to come back'], ['tenMin', 'Just 10 minutes reached', 'The no-pressure start hits 10 minutes'], ['pauseLong', 'A pause has lasted too long', 'The long pause reminder']];
   const soundFlag = (k) => (k === 'blockTime' ? data.settings.blockTing !== false : !(data.settings.sounds && data.settings.sounds[k] === false));
   const soundOn = (k) => data.settings.sound !== false && soundFlag(k);
   let audioCtx = null;
@@ -783,6 +783,10 @@
     }
     const el = elapsedMs(t) / 1000;
     const shown = t.mode === 'countdown' ? Math.max(0, t.targetSec - el) : el;
+    if (t.justTen && isStudyTimer(t)) {
+      const tp = $('#tenpill'); if (tp) tp.textContent = tenText(t);
+      if (el >= 600 && !t.tenDone && t.startedAt) { t.tenDone = true; persist(true); if (soundOn('tenMin')) ting(); toast(`10 minutes in. Keep going, or stop whenever you like${ptv().tenMin ? ` (+${ptv().tenMin} points)` : ''}`); if (tp) tp.classList.add('done'); }
+    }
     const over = t.mode === 'countdown' && el >= t.targetSec;
     const pOver = t.mode === 'stopwatch' && t.planSec > 0 && el >= t.planSec;
 
@@ -1688,6 +1692,8 @@
     const ta = document.querySelector('.mind-ta'); if (ta) { ta.value = ''; ta.focus(); }
     const foot = document.querySelector('.mind-foot .note'); if (foot) foot.textContent = `Goes to today's journal · ${(rtText(rtOf(data.journal[d])).match(/\d\d:\d\d · /g) || []).length} saved today`;
   }
+  // v111/114: "Just 10 minutes" - a no-pressure start. Stop any time with nothing lost; reaching 10 minutes pays a small bonus (a few times a day).
+  const tenText = (t) => { const el = elapsedMs(t) / 1000; return el >= 600 || t.tenDone ? `⚡ 10 min done · +${ptv().tenMin}` : `⚡ Just 10 min · ${pmm(Math.max(0, 600 - el))} to go`; };
   function timerCard() {
     const t = data.timer, anim = ui.tAnim; ui.tAnim = null;
     if (t) {
@@ -1700,6 +1706,7 @@
 
             ${t.blockId ? '<span class="pill" style="background:#eff6ff;color:#1d4ed8">From timetable</span>' : ''}
             ${isStudyTimer(t) || t.roundBreak || t.emergency ? `<span class="pill rnd" id="rnd" data-action="rnd-info" style="cursor:pointer">${rndText()}</span>` : ''}
+            ${t.justTen ? `<span class="pill ten ${t.tenDone ? 'done' : ''}" id="tenpill">${tenText(t)}</span>` : ''}
           </div>
           <div class="tstage ${t.startedAt || !isStudyTimer(t) ? 'run' : 'pz'} ${anim ? 'go-' + anim : ''}">
             <div class="face main-f">
@@ -1722,6 +1729,7 @@
             <button class="btn big primary" data-action="stop">${kindOf(t.type) === 'sleep' ? 'Woke up &amp; save' : 'Stop &amp; save'}</button>
             <button class="btn big danger" data-action="discard">Discard</button>
           </div>
+          ${t.justTen && !t.tenDone ? '<div class="note ten-note">Just 10 minutes. Stop any time, nothing is lost.</div>' : ''}
           ${isStudyTimer(t) && t.startedAt && ptv().pauseFee > 0 ? `<div class="note pause-cost">${roundNow().k === 1 ? 'Pausing is free in Round 1' : `Pausing costs ${ptv().pauseFee} points per minute`}</div>` : ''}
           <input type="text" data-bind="run-comment" placeholder="Add a comment (optional)" value="${esc(t.comment)}">
           <div class="timer-extra">
@@ -1838,6 +1846,7 @@
         </div>
         ${presets.length ? `<div class="st-lbl">Presets</div><div class="st-pre">${presets.map((p) => `<button class="st-pr" data-action="use-preset" data-id="${p.id}">${esc(p.name)}</button>`).join('')}</div>` : ''}
         <div class="st-go"><button class="st-start" data-action="start">${stIcon('play', 20)}<span id="st-start-t">${esc(startLabel())}</span></button>
+          ${fk === 'study' ? `<button class="st-ten" data-action="start-ten" title="Start now with no pressure: stop any time, and reaching 10 minutes earns a bonus">⚡ Just 10 minutes</button>` : ''}
           <button class="st-ghost" data-action="go-sleep">${stIcon('sleep', 18)}Going to sleep</button></div>
         <div class="st-foot"><button class="linkbtn" data-action="sleep-log">Log sleep</button></div>
       </div>`;
@@ -2449,8 +2458,10 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 113, APP_DATE = '10 Dec 2026';
+  const APP_VERSION = 115, APP_DATE = '10 Dec 2026';
   const CHANGELOG = [
+    [115, '10 Dec', 'Just 10 minutes on timetable blocks too: a ⚡ button next to Start on "Now in your timetable", in the timetable list and in the block sheet. The minutes fill that block as usual, with the same 10 minute bell and bonus. Stopping before 10 minutes saves the time to the block and skips the "is this topic complete?" question.'],
+    [114, '10 Dec', 'New "Just 10 minutes" button on the start card (study topics). It starts a normal stopwatch with no pressure: stop any time and nothing is lost (no focus rating asked if you stop before 10 minutes). Reaching 10 minutes plays a soft bell (own switch in Sounds), shows "10 min done" and pays a small bonus (5 points, up to 3 times a day; both in the points settings). After that it is just a normal study session, so the round, chain and everything else work as usual.'],
     [113, '10 Dec', 'When the "What\'s on your mind?" card is hidden on a wide screen it now stays as a slim vertical tab on the right of the timer (as tall as the timer) instead of a bar underneath. Tap it to bring the card back. Narrower screens and phones keep the slim bar under the timer.'],
     [112, '10 Dec', 'The "What\'s on your mind?" card now has its own Hide button (a small pill with an arrow) instead of the plain fold arrow. Hiding folds the card up and lets the timer take the full width again; a slim "What\'s on your mind? · Show" bar under the timer brings it back. Your choice is remembered.'],
     [111, '9 Dec', 'New "What\'s on your mind?" card next to the timer while you study. Type a thought, pick Idea / Doubt / Remember / Distracted, Save (or Ctrl+Enter): it goes into today\'s journal as a small grey line with the time and topic, and your text under it in a tinted quote block so it stands apart from your normal journal writing. On a narrower screen the card sits under the timer.'],
@@ -2584,6 +2595,7 @@
         `<b>Choosing a break:</b> when a focus round ends you pick what the break is: a plain break, an active break, or any activity you have set up (meals, shower, meditation, or your own, such as a call home). Each one pays by its own rules above. In Topics & Presets tick <b>Offer as a break option</b> on a category to add it, and set its length and icon. Activities that earn a reward can run up to 30 minutes without using an emergency break; the others stay within 10 minutes so your chain is safe.`])}
       ${sec('Sleep', [
         `Logging sleep earns <b>+${v.sleep}</b>.`,
+        ...(v.tenMin > 0 ? [`<b>Just 10 minutes:</b> the <b>⚡ Just 10 minutes</b> button on the start card starts a study timer with no pressure: stop any time and nothing is lost. Reaching 10 minutes earns <b>+${v.tenMin}</b> (up to ${v.tenMax} times a day). After that it is a normal study session.`] : []),
         ...(v.bedBonus > 0 ? [`<b>Early bedtime:</b> a sleep entry that starts between 6 pm and <b>${clock12(v.bedBy)}</b> and lasts at least <b>${v.bedMinH} hours</b> earns another <b>+${v.bedBonus}</b>, once a day. A later bedtime earns nothing extra, and there is no penalty for it.`] : [])])}
       ${sec('Pauses', [
         `Your pause budget is <b>${st.pauseBudget || 0} minutes per hour</b> of session (0 means off), and you get a reminder when a single pause lasts <b>${st.longPause || 0} minutes</b>.`,
@@ -2829,6 +2841,7 @@
           </div>
           <div class="bact">
             ${canStart ? `<button class="btn sm primary" data-action="tt-start" data-date="${date}" data-id="${b.id}">${st.act && st.key !== 'done' ? 'Resume' : 'Start'}</button>` : ''}
+            ${canStart && st.key !== 'done' && skind(b) === 'study' ? `<button class="btn sm ten" data-action="tt-start-ten" data-date="${date}" data-id="${b.id}" title="No pressure: stop any time, +bonus at 10 minutes">⚡ 10 min</button>` : ''}
             ${canStart && st.key !== 'done' ? `<button class="btn sm" data-action="tt-start-alt" data-mode="${data.settings.blockMode === 'countdown' ? 'stopwatch' : 'countdown'}" data-date="${date}" data-id="${b.id}" title="Start this block the other way, just this once">${data.settings.blockMode === 'countdown' ? 'Stopwatch' : 'Countdown'}</button>` : ''}
             ${st.early ? `<button class="btn sm" data-action="tt-reopen" data-date="${date}" data-id="${b.id}">Reopen</button>` : ''}
             <button class="btn sm" data-action="tt-edit" data-id="${b.id}">Edit</button>
@@ -3217,6 +3230,7 @@
     const act = st.act ? ` · did ${short(st.act)}` : '';
     const btn = [];
     if (active && st.key !== 'skipped') btn.push(`<button class="btn primary" data-action="bs-start" data-id="${id}">▶ ${st.act && st.key !== 'done' ? 'Resume' : 'Start'}</button>`);
+    if (active && st.key !== 'skipped' && st.key !== 'done' && skind(b) === 'study') btn.push(`<button class="btn" data-action="bs-start-ten" data-id="${id}" title="No pressure: stop any time, +bonus at 10 minutes">⚡ Just 10 min</button>`);
     if (st.early) btn.push(`<button class="btn" data-action="bs-done" data-id="${id}" data-on="0">Reopen</button>`);
     else if (st.act > 0 && st.key !== 'done' && st.key !== 'skipped') btn.push(`<button class="btn" data-action="bs-done" data-id="${id}" data-on="1">✓ Mark done</button>`);
     btn.push(`<button class="btn" data-action="bs-skip" data-id="${id}">${st.key === 'skipped' ? 'Unskip' : 'Skip'}</button>`);
@@ -3494,12 +3508,12 @@
       { label: 'Yes, complete', cls: 'primary', fn: () => { markBlockDone(date, b.id, true); toast('Block marked done', () => markBlockDone(date, b.id, false)); after(); } }
     ]);
   }
-  function startFromBlock(date, id, forceMode) {
+  function startFromBlock(date, id, forceMode, justTen) {
     const b = resolvePlan(date).blocks.find((x) => x.id === id); if (!b) return;
     const rem = blockDur(b) * 60 - blockActual(date, id);
     const minutes = rem <= 0 ? blockDur(b) : Math.max(1, Math.ceil(rem / 60));
-    const mode = forceMode || (data.settings.blockMode === 'countdown' ? 'countdown' : 'stopwatch');
-    requestStart({ type: b.type, topic: b.topic, priority: b.priority, mode, minutes, planSec: mode === 'stopwatch' && rem > 0 ? rem : 0, blockId: b.id, planDate: date });
+    const mode = justTen ? 'stopwatch' : (forceMode || (data.settings.blockMode === 'countdown' ? 'countdown' : 'stopwatch'));
+    requestStart({ type: b.type, topic: b.topic, priority: b.priority, mode, minutes, planSec: mode === 'stopwatch' && rem > 0 ? rem : 0, blockId: b.id, planDate: date, ...(justTen && skind(b) === 'study' ? { justTen: true } : {}) });
   }
 
   // "Now / Up next" card on the Today page
@@ -3521,7 +3535,7 @@
         <div class="bmain"><div class="btopic">${typeDot(b.type)}${esc(b.topic || defaultLabel(b.type))}</div>
           <div class="bmeta">${spill(it.st)}</div>
           ${b.note ? `<div class="note" style="margin-top:4px">${linkify(b.note)}</div>` : ''}</div>
-        <div class="bact"><button class="btn sm ${k === 0 || now1 ? 'primary' : ''}" data-action="tt-start" data-date="${pd}" data-id="${b.id}">${it.st.act ? 'Resume' : 'Start'}</button></div>
+        <div class="bact">${skind(b) === 'study' && it.st.key !== 'done' ? `<button class="btn sm ten" data-action="tt-start-ten" data-date="${pd}" data-id="${b.id}" title="No pressure: stop any time, +bonus at 10 minutes">⚡ Just 10 min</button>` : ''}<button class="btn sm ${k === 0 || now1 ? 'primary' : ''}" data-action="tt-start" data-date="${pd}" data-id="${b.id}">${it.st.act ? 'Resume' : 'Start'}</button></div>
       </div>`; }).join('')}</div>`;
   }
 
@@ -3902,11 +3916,11 @@
   const clock12 = (m) => { m = ((m % 1440) + 1440) % 1440; const h = Math.floor(m / 60), mm = m % 60; return `${h % 12 || 12}${mm ? ':' + String(mm).padStart(2, '0') : ''} ${h < 12 ? 'am' : 'pm'}`; };
   const bedEarly = (s, v) => { if (skind(s) !== 'sleep' || s.seconds < v.bedMinH * 3600) return false; const t = new Date(s.start), tod = t.getHours() * 60 + t.getMinutes(); return tod >= 1080 || tod < v.bedBy; };
   const PAUSE_FEE_FROM = Date.UTC(2026, 10, 26, 23, 0); // 04:30 IST on 27 Nov 2026: pauses before the fee existed stay free
-  const PT_DEFAULTS = { bedBonus: 15, bedBy: 30, bedMinH: 5, pauseFee: 5, study30: 10, workout30: 10, workoutMax: 3, moveMin: 20, move: 40, missMove: 10, activeBrk: 5, activeMax: 3, fuel: 5, goal: 50, stretchMin: 540, stretch: 100, plan: 15, loanFee: 25, loanMax: 1500, loanShare: 50, planWindow: 60, earlyFloor: 50, blockH: 30, blockM: 20, blockL: 10, roundBase: 10, roundStep: 5, roundCap: 40, restorePct: 100, restoreMax: 0, restoreStep: 0, routineCap: 10, subjDay: 30, subjMin: 20, missSubject: 5, checkin: 5, journal: 5, sleep: 5, streak3: 20, streak7: 50, streak30: 150, allSubjects: 50, missGoal: 20, missBlock: 10, cap: 30, meditate30: 10, meditateMax: 2, earlyStart: 15, earlyWin: 60, wakeSteady: 10, wakeWin: 30, revise: 10, weak: 15, weakMin: 30, noMiss: 25, boss: 300, weekGoalH: 20, perfectWeek: 100, improve: 30, comeback: 20, comebackMin: 60, streak14: 30, mile50: 50, mile100: 100, mile250: 250, weekReview: 15, mock: 30, mockBeat: 15, discPct: 30 };
+  const PT_DEFAULTS = { tenMin: 5, tenMax: 3, bedBonus: 15, bedBy: 30, bedMinH: 5, pauseFee: 5, study30: 10, workout30: 10, workoutMax: 3, moveMin: 20, move: 40, missMove: 10, activeBrk: 5, activeMax: 3, fuel: 5, goal: 50, stretchMin: 540, stretch: 100, plan: 15, loanFee: 25, loanMax: 1500, loanShare: 50, planWindow: 60, earlyFloor: 50, blockH: 30, blockM: 20, blockL: 10, roundBase: 10, roundStep: 5, roundCap: 40, restorePct: 100, restoreMax: 0, restoreStep: 0, routineCap: 10, subjDay: 30, subjMin: 20, missSubject: 5, checkin: 5, journal: 5, sleep: 5, streak3: 20, streak7: 50, streak30: 150, allSubjects: 50, missGoal: 20, missBlock: 10, cap: 30, meditate30: 10, meditateMax: 2, earlyStart: 15, earlyWin: 60, wakeSteady: 10, wakeWin: 30, revise: 10, weak: 15, weakMin: 30, noMiss: 25, boss: 300, weekGoalH: 20, perfectWeek: 100, improve: 30, comeback: 20, comebackMin: 60, streak14: 30, mile50: 50, mile100: 100, mile250: 250, weekReview: 15, mock: 30, mockBeat: 15, discPct: 30 };
   const PT_LABELS = [
     ['study30', 'Study, per 30 minutes (paid per minute)'], ['workout30', 'Workout, per 30 minutes (paid per minute)'], ['workoutMax', 'Workout: most 30-minute blocks counted per day'], ['moveMin', 'Move goal: minutes of workout in a day'], ['move', 'Move goal reached (workout)'], ['missMove', 'Move goal missed, no workout: penalty (not on rest days)'], ['activeBrk', 'Active break (8+ minutes of workout in a focus-round break): reward'], ['activeMax', 'Active break (workout): most counted per day'], ['fuel', 'Fuel bonus: percent extra on study-minute points on workout days (Move goal reached)'], ['meditate30', 'Meditation, per 30 minutes (paid per minute)'], ['meditateMax', 'Meditation: most 30-minute blocks counted per day'], ['goal', 'Daily goal reached'], ['stretchMin', 'Stretch goal (minutes of study)'], ['stretch', 'Stretch goal reached (bonus on top)'], ['plan', 'Planned the day early'], ['planWindow', 'Plan within this many minutes of waking'], ['earlyFloor', 'Finish a block early: minimum % of the planned time'], ['loanFee', 'Loan fee (%, charged up front)'], ['loanMax', 'Loan: maximum amount'], ['loanShare', 'Loan auto-repay share of daily earnings (%)'],
     ['blockM', 'Study block done: reward per hour of block length (30 min pays half, max 3 hours)'], ['routineCap', 'Routine logging (meals, shower…): maximum points per day'], ['roundBase', 'Focus round 2 reward (1h of study, then a break and back in 15 min)'], ['roundStep', 'Focus rounds: extra for each round after'], ['roundCap', 'Focus rounds: maximum reward'], ['subjDay', 'Every subject studied today: reward'], ['subjMin', 'Minutes of study per subject to count today'], ['missSubject', 'Subject skipped today: penalty each'],
-    ['checkin', 'Evening check-in'], ['journal', 'Journal entry'], ['sleep', 'Sleep logged'], ['bedBonus', 'Early bedtime bonus (a sleep entry that starts before the cutoff; 0 = off)'], ['bedBy', 'Early bedtime cutoff, in minutes after midnight (30 = 12:30 am)'], ['bedMinH', 'Early bedtime: least hours of sleep that count'],
+    ['tenMin', 'Just 10 minutes: bonus for reaching 10 minutes (0 = off)'], ['tenMax', 'Just 10 minutes: most bonuses per day'], ['checkin', 'Evening check-in'], ['journal', 'Journal entry'], ['sleep', 'Sleep logged'], ['bedBonus', 'Early bedtime bonus (a sleep entry that starts before the cutoff; 0 = off)'], ['bedBy', 'Early bedtime cutoff, in minutes after midnight (30 = 12:30 am)'], ['bedMinH', 'Early bedtime: least hours of sleep that count'],
     ['streak3', '3-day streak'], ['streak7', '7-day streak'], ['streak30', '30-day streak'], ['allSubjects', 'Every subject studied in a week'],
     ['missGoal', 'Missed goal: maximum penalty'], ['missBlock', 'Missed study block'], ['cap', 'Daily penalty cap'], ['restoreMax', 'Chain restores allowed per day (0 = no limit)'], ['restoreStep', 'Chain restore: price increase for each extra restore the same day, in % (0 = same price every time)'], ['restorePct', 'Chain restore price: % of the next round\'s reward (100 = the same, 50 = half, 0 = free)'], ['pauseFee', 'Pause fee: points per paused minute (study timer, from the 1st full minute; 0 = off)'],
     ['earlyStart', 'Early start: first study within the window after waking'], ['earlyWin', 'Early start window (minutes after waking)'],
@@ -4263,6 +4277,13 @@
         if (isToday && tm && skind(tm) !== 'study' && skind(tm) !== 'sleep' && isMeditation(tm)) msec += tmElapsed;
         const mpts = Math.round(Math.min(msec / 60, v.meditateMax * 30) * v.meditate30 / 30);
         if (mpts) add(`Meditation ${short(msec)}`, mpts, 'earn'); }
+      // Just 10 minutes: a small bonus each time a no-pressure start reaches 10 minutes (a few per day)
+      if (v.tenMin > 0 && v.tenMax > 0) {
+        let tn = list.filter((x) => x.justTen && x.seconds >= 600).length;
+        if (isToday && tm && tm.justTen && tm.tenDone) tn += 1;
+        tn = Math.min(tn, v.tenMax);
+        if (tn) add(`Just 10 minutes${tn > 1 ? ' x' + tn : ''}`, tn * v.tenMin, 'earn');
+      }
       // timetable blocks
       const plan = resolvePlan(d);
       let doneH = 0, doneM = 0, doneL = 0, missed = 0, nb = 0, bpts = 0;
@@ -5498,6 +5519,7 @@
       if (f.mode === 'countdown' && !(f.minutes > 0)) { toast('Enter the countdown minutes'); return; }
       requestStart(f);
     },
+    'start-ten': () => { const f = ui.form; requestStart({ type: f.type, topic: f.topic, priority: f.priority, mode: 'stopwatch', minutes: f.minutes, subjectId: f.subjectId, justTen: true }); ui.form.subjectId = ''; ui.form.subjOpen = false; },
     pause: pauseTimer,
     resume: resumeTimer,
     stop: () => stopTimer(true),
@@ -5582,6 +5604,7 @@
     'tt-add': () => blockModal(ttDate(), null),
     'tt-sheet': (el) => { if (justDragged) return; blockSheet(ttDate(), el.dataset.id); },
     'bs-start': (el) => { closeModal(); startFromBlock(ttDate(), el.dataset.id); },
+    'bs-start-ten': (el) => { closeModal(); startFromBlock(ttDate(), el.dataset.id, null, true); },
     'bs-done': (el) => { closeModal(); const on = el.dataset.on === '1', d = ttDate(), id = el.dataset.id; markBlockDone(d, id, on); toast(on ? 'Block marked done' : 'Block reopened', () => markBlockDone(d, id, !on)); },
     'bs-skip': (el) => { closeModal(); actions['tt-skip'](el); },
     'bs-edit': (el) => { closeModal(); actions['tt-edit'](el); },
@@ -5621,6 +5644,7 @@
       toast(bad.length ? `Added ${out.length}. Could not read: ${bad[0]}` : `Added ${out.length} ${out.length === 1 ? 'block' : 'blocks'}`);
     },
     'tt-start': (el) => startFromBlock(el.dataset.date, el.dataset.id),
+    'tt-start-ten': (el) => startFromBlock(el.dataset.date, el.dataset.id, null, true),
     'tt-start-alt': (el) => startFromBlock(el.dataset.date, el.dataset.id, el.dataset.mode),
     'tt-reopen': (el) => { markBlockDone(el.dataset.date, el.dataset.id, false); toast('Block reopened'); },
     'tt-skip': (el) => {

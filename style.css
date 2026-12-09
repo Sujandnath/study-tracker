@@ -1378,3 +1378,11 @@ html:has(body.focus-lock), body.focus-lock, body.focus-lock #main { overflow: hi
   .timer-row.mind-tab .mind-show b { gap: 6px; }
   .timer-row.mind-tab .mind-show svg { transform: rotate(90deg); }
 }
+
+/* v114: Just 10 minutes */
+.st-ten { border: 1.5px solid #93c5fd; background: #f3f8ff; color: #1d4ed8; border-radius: 14px; padding: 0 18px; height: 52px; font: inherit; font-weight: 700; font-size: 15px; cursor: pointer; white-space: nowrap; }
+.st-ten:hover { background: #e4efff; }
+.pill.ten { background: #fff7e6; color: #b45309; }
+.pill.ten.done { background: #e8f7ee; color: #15803d; }
+.note.ten-note { text-align: center; }
+.btn.sm.ten, .btn.ten { border-color: #93c5fd; color: #1d4ed8; background: #f3f8ff; }
