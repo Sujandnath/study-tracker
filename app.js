@@ -1636,7 +1636,7 @@
       ${bkBanner()}
       <div class="grid">
         <div class="stack">
-          <div class="card ${focusLocked() ? 'timer-live' : ''}">${timerCard()}</div>
+          <div class="timer-row ${mindShown() ? 'with-mind' : ''}"><div class="card ${focusLocked() ? 'timer-live' : ''}">${timerCard()}</div>${mindCard()}</div>
           ${upNextCard()}
           ${dayTimelineCard(d)}
         </div>
@@ -1644,7 +1644,7 @@
           ${summaryCard(d)}
           <div class="card">
             <h2>Journal <button class="linkbtn" data-action="nav" data-page="journal">All entries →</button></h2>
-            ${jrLocked() ? '<div class="jr-lockline">🔒 <span>Journal is locked</span> <button class="btn sm primary" data-action="jr-unlock">Unlock</button></div>' : `${rtEditor('', rtOf(data.journal[d]), 'journal-rt', 'How did the day go? What clicked, what to revisit…', 130)}
+            ${jrLocked() ? '<div class="jr-lockline">🔒 <span>Journal is locked</span> <button class="btn sm primary" data-action="jr-unlock">Unlock</button></div>' : `${rtEditor('journal-ed', rtOf(data.journal[d]), 'journal-rt', 'How did the day go? What clicked, what to revisit…', 130)}
             <p class="note" style="margin-top:8px">Saved automatically. Every day's entry is kept on the <b>Journal</b> page.</p>`}
           </div>
           ${checkinCard(d)}
@@ -1657,6 +1657,34 @@
       </div>`;
   }
 
+  // v111: "What's on your mind?" - a quick note while a study timer runs. It lands in today's journal as: grey "time · topic · tag", then the text in a tinted quote block.
+  const MIND_TAGS = [['idea', '💡', 'Idea'], ['doubt', '❓', 'Doubt'], ['remember', '📌', 'Remember'], ['distracted', '😮‍💨', 'Distracted']];
+  const mindShown = () => !!(data.timer && isStudyTimer(data.timer));
+  const mindState = () => (ui.mind = ui.mind || { tag: 'idea', text: '' });
+  function mindCard() {
+    if (!mindShown()) return '';
+    const m = mindState(), todayN = (rtText(rtOf(data.journal[todayStr()])).match(/\d\d:\d\d · /g) || []).length;
+    return `<div class="card mind">
+      <h2>What's on your mind?</h2>
+      <div class="mind-tags">${MIND_TAGS.map(([k, e, n]) => `<button type="button" class="mind-tag ${m.tag === k ? 'on' : ''}" data-action="mind-tag" data-k="${k}">${e} ${n}</button>`).join('')}</div>
+      <textarea class="mind-ta" data-bind="mind-text" rows="3" placeholder="Write it down, then keep going…">${esc(m.text)}</textarea>
+      <div class="mind-foot"><span class="note">Goes to today's journal${todayN ? ` · ${todayN} saved today` : ''}</span><button class="btn primary sm" data-action="mind-save">Save</button></div>
+    </div>`;
+  }
+  function mindSave() {
+    const m = mindState(), txt = m.text.trim(), t = data.timer;
+    if (!txt) { toast('Write something first'); return; }
+    const tag = MIND_TAGS.find((x) => x[0] === m.tag), d = todayStr();
+    const meta = `${hhmm(Date.now())} · ${t ? (t.topic || defaultLabel(t.type)) : 'Study'}${tag ? ` · ${tag[1]} ${tag[2]}` : ''}`;
+    const entry = `<small>${esc(meta)}</small><blockquote>${esc(txt).replace(/\n/g, '<br>')}</blockquote>`;
+    jrSave(d, rtOf(data.journal[d]) + entry);
+    m.text = ''; persist(true);
+    const ed = ui.date === d && document.getElementById('journal-ed');
+    if (ed) { ed.innerHTML = rtOf(data.journal[d]); ed.classList.remove('empty'); }
+    toast('Saved to today\'s journal');
+    const ta = document.querySelector('.mind-ta'); if (ta) { ta.value = ''; ta.focus(); }
+    const foot = document.querySelector('.mind-foot .note'); if (foot) foot.textContent = `Goes to today's journal · ${(rtText(rtOf(data.journal[d])).match(/\d\d:\d\d · /g) || []).length} saved today`;
+  }
   function timerCard() {
     const t = data.timer, anim = ui.tAnim; ui.tAnim = null;
     if (t) {
@@ -2418,8 +2446,9 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 110, APP_DATE = '9 Dec 2026';
+  const APP_VERSION = 111, APP_DATE = '9 Dec 2026';
   const CHANGELOG = [
+    [111, '9 Dec', 'New "What\'s on your mind?" card next to the timer while you study. Type a thought, pick Idea / Doubt / Remember / Distracted, Save (or Ctrl+Enter): it goes into today\'s journal as a small grey line with the time and topic, and your text under it in a tinted quote block so it stands apart from your normal journal writing. On a narrower screen the card sits under the timer.'],
     [110, '9 Dec', 'Every sound has its own on/off switch in Settings: countdown ends, timetable block reaches its time, round completed, break offer opens, 3 minutes left to keep the chain, break ends, long pause reminder. Each has a ▶ button to hear it. The top switch still turns all sounds off.'],
     [109, '9 Dec', 'Timetable block sheet redone: the notes no longer spill out of the card (a stray closing tag since v105 was cutting it short). Start and Length are now one compact row each (−30 −5 +5 +30), with quick lengths below, and your session notes sit in a scrolling panel, newest first. New Delete button after Edit removes the block. Main topics no longer shows the notes under each topic (they stay on the timeline badge and in the block sheet).'],
     [108, '7 Dec', 'The Active break in the break picker is now a free workout: up to 60 minutes of it keeps your chain and does not use the break bank (before, only a workout you logged yourself was free). The picker shows "free workout" and the right back-by time, and the timer counts the same way.'],
@@ -3516,7 +3545,7 @@
   //  RICH TEXT (journal): tiny whitelist-based editor, no libraries
   // =====================================================================
   const typingNow = () => { const a = document.activeElement || {}; return /INPUT|TEXTAREA|SELECT/.test(a.tagName || '') || !!a.isContentEditable; };
-  const RT_TAGS = new Set(['B', 'I', 'U', 'MARK', 'H3', 'H4', 'UL', 'OL', 'LI', 'DIV', 'P']);
+  const RT_TAGS = new Set(['B', 'I', 'U', 'MARK', 'H3', 'H4', 'UL', 'OL', 'LI', 'DIV', 'P', 'SMALL', 'BLOCKQUOTE']);
   // Turns any pasted/edited HTML into a safe subset (no attributes, no scripts). q highlights search hits.
   function rtClean(html, q) {
     const doc = new DOMParser().parseFromString('<body>' + String(html || '') + '</body>', 'text/html');
@@ -3548,7 +3577,7 @@
   // Plain-text version of the formatted entry (used for search, word counts, points, previews)
   function rtText(html) {
     const doc = new DOMParser().parseFromString('<body>' + String(html || '') + '</body>', 'text/html');
-    const BLOCK = new Set(['DIV', 'P', 'H3', 'H4', 'LI', 'UL', 'OL']);
+    const BLOCK = new Set(['DIV', 'P', 'H3', 'H4', 'LI', 'UL', 'OL', 'SMALL', 'BLOCKQUOTE']);
     let out = '';
     const nl = () => { if (out && !out.endsWith('\n')) out += '\n'; };
     const walk = (n) => n.childNodes.forEach((c) => {
@@ -5389,6 +5418,7 @@
         }
       }
       side.classList.add('lock-dim'); side.inert = true;
+      $$('.mind', main).forEach((el) => { el.classList.remove('lock-dim'); el.inert = false; }); // v111: the note card stays usable while the app is locked
       if (!lockApplied && keep) keep.scrollIntoView({ block: 'center' });
     }
     lockApplied = on;
@@ -5870,6 +5900,8 @@
       t.roundBreak = false; t.emergency = true; t.mode = 'countdown'; t.targetSec = emLen(r.emN); t.backAsked = false; t.alerted = false; data.timerUpdatedAt = Date.now(); persist(true); render(); toast(`Switched to emergency break ${r.emN + 1} of ${ROUND_EM_N}: ${emLen(r.emN) / 60} min, chain safe`);
     },
     'skip-break': () => skipBreak(),
+    'mind-tag': (el) => { mindState().tag = mindState().tag === el.dataset.k ? '' : el.dataset.k; document.querySelectorAll('.mind-tag').forEach((b) => b.classList.toggle('on', b.dataset.k === mindState().tag)); },
+    'mind-save': () => mindSave(),
     'switch-topic': () => {
       const t = data.timer; if (!t) return;
       const topics = live(data.topics).filter((x) => x.type === t.type);
@@ -6065,6 +6097,7 @@
     'imp-title': (el) => { data.important.title = el.value; data.important.titleAt = Date.now(); persist(); },
     'imp-q': (el) => { ui.imp.q = el.value; const pos = el.selectionStart; render(); const n = $('#imp-q'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) { /* ignore */ } } },
     'imp-item': (el) => { const it = data.important.items.find((x) => x.id === el.dataset.id); if (it) { it.text = el.value; touch(it); persist(); } },
+    'mind-text': (el) => { mindState().text = el.value; },
     'run-comment': (el) => { if (data.timer) { data.timer.comment = el.value; data.timerUpdatedAt = Date.now(); persist(); } },
     'jr-pin': async (el) => {
       el.value = el.value.replace(/\D/g, ''); const err = $('#jr-err'); if (err) err.textContent = '';
@@ -6164,6 +6197,7 @@
     const fn = actions[el.dataset.action];
     if (fn) fn(el, e);
   });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target && e.target.classList && e.target.classList.contains('mind-ta')) { e.preventDefault(); mindSave(); } });
   document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target && e.target.id === 'f-topic' && !e.isComposing) { e.preventDefault(); actions.start(); } });
   document.addEventListener('click', (e) => { if (e.target.closest('#mini')) { ui.page = 'today'; render(); } });
   document.addEventListener('input', (e) => { const f = binds[e.target.dataset && e.target.dataset.bind]; if (f) f(e.target); });
