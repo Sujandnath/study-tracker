@@ -1636,7 +1636,7 @@
       ${bkBanner()}
       <div class="grid">
         <div class="stack">
-          <div class="timer-row ${mindShown() ? 'with-mind' : ''}"><div class="card ${focusLocked() ? 'timer-live' : ''}">${timerCard()}</div>${mindCard()}</div>
+          <div class="timer-row ${mindShown() ? (mindHidden() ? 'mind-tab' : 'with-mind') : ''}"><div class="card ${focusLocked() ? 'timer-live' : ''}">${timerCard()}</div>${mindCard()}</div>
           ${upNextCard()}
           ${dayTimelineCard(d)}
         </div>
@@ -1661,11 +1661,14 @@
   const MIND_TAGS = [['idea', '💡', 'Idea'], ['doubt', '❓', 'Doubt'], ['remember', '📌', 'Remember'], ['distracted', '😮‍💨', 'Distracted']];
   const mindShown = () => !!(data.timer && isStudyTimer(data.timer));
   const mindState = () => (ui.mind = ui.mind || { tag: 'idea', text: '' });
+  const mindHidden = () => { if (ui.mindHidden === undefined) { try { ui.mindHidden = localStorage.getItem('st-mind-hidden') === '1'; } catch (e) { ui.mindHidden = false; } } return ui.mindHidden; };
+  const mindSetHidden = (on) => { ui.mindHidden = on; try { localStorage.setItem('st-mind-hidden', on ? '1' : '0'); } catch (e) { /* private mode */ } };
   function mindCard() {
     if (!mindShown()) return '';
+    if (mindHidden()) return '<button type="button" class="mind-show" data-action="mind-show"><span>💭 What\'s on your mind?</span><b>Show <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M2 4.5l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></b></button>';
     const m = mindState(), todayN = (rtText(rtOf(data.journal[todayStr()])).match(/\d\d:\d\d · /g) || []).length;
-    return `<div class="card mind">
-      <h2>What's on your mind?</h2>
+    return `<div class="card mind ${ui.mindIn ? 'mind-in' : ''}">
+      <h2>What's on your mind? <button type="button" class="mind-hide" data-action="mind-hide" title="Hide this card">Hide <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M2 7.5l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button></h2>
       <div class="mind-tags">${MIND_TAGS.map(([k, e, n]) => `<button type="button" class="mind-tag ${m.tag === k ? 'on' : ''}" data-action="mind-tag" data-k="${k}">${e} ${n}</button>`).join('')}</div>
       <textarea class="mind-ta" data-bind="mind-text" rows="3" placeholder="Write it down, then keep going…">${esc(m.text)}</textarea>
       <div class="mind-foot"><span class="note">Goes to today's journal${todayN ? ` · ${todayN} saved today` : ''}</span><button class="btn primary sm" data-action="mind-save">Save</button></div>
@@ -2446,8 +2449,10 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 111, APP_DATE = '9 Dec 2026';
+  const APP_VERSION = 113, APP_DATE = '10 Dec 2026';
   const CHANGELOG = [
+    [113, '10 Dec', 'When the "What\'s on your mind?" card is hidden on a wide screen it now stays as a slim vertical tab on the right of the timer (as tall as the timer) instead of a bar underneath. Tap it to bring the card back. Narrower screens and phones keep the slim bar under the timer.'],
+    [112, '10 Dec', 'The "What\'s on your mind?" card now has its own Hide button (a small pill with an arrow) instead of the plain fold arrow. Hiding folds the card up and lets the timer take the full width again; a slim "What\'s on your mind? · Show" bar under the timer brings it back. Your choice is remembered.'],
     [111, '9 Dec', 'New "What\'s on your mind?" card next to the timer while you study. Type a thought, pick Idea / Doubt / Remember / Distracted, Save (or Ctrl+Enter): it goes into today\'s journal as a small grey line with the time and topic, and your text under it in a tinted quote block so it stands apart from your normal journal writing. On a narrower screen the card sits under the timer.'],
     [110, '9 Dec', 'Every sound has its own on/off switch in Settings: countdown ends, timetable block reaches its time, round completed, break offer opens, 3 minutes left to keep the chain, break ends, long pause reminder. Each has a ▶ button to hear it. The top switch still turns all sounds off.'],
     [109, '9 Dec', 'Timetable block sheet redone: the notes no longer spill out of the card (a stray closing tag since v105 was cutting it short). Start and Length are now one compact row each (−30 −5 +5 +30), with quick lengths below, and your session notes sit in a scrolling panel, newest first. New Delete button after Edit removes the block. Main topics no longer shows the notes under each topic (they stay on the timeline badge and in the block sheet).'],
@@ -5418,7 +5423,7 @@
         }
       }
       side.classList.add('lock-dim'); side.inert = true;
-      $$('.mind', main).forEach((el) => { el.classList.remove('lock-dim'); el.inert = false; }); // v111: the note card stays usable while the app is locked
+      $$('.mind, .mind-show', main).forEach((el) => { el.classList.remove('lock-dim'); el.inert = false; }); // v111: the note card stays usable while the app is locked
       if (!lockApplied && keep) keep.scrollIntoView({ block: 'center' });
     }
     lockApplied = on;
@@ -5449,7 +5454,7 @@
     if (!['progress', 'library', 'timetable', 'today', 'rewards'].includes(ui.page)) return;
     $$('#main .card').forEach((c) => {
       const h = c.firstElementChild;
-      if (!h || h.tagName !== 'H2' || c.querySelector('#startcard, .ch-card') || c.dataset.fold) return;
+      if (!h || h.tagName !== 'H2' || c.classList.contains('mind') || c.querySelector('#startcard, .ch-card') || c.dataset.fold) return;
       const label = ((h.childNodes[0] && h.childNodes[0].textContent) || h.textContent || '').trim().slice(0, 40); if (!label) return;
       const key = ui.page + ':' + label; c.dataset.fold = key;
       const b = document.createElement('button'); b.className = 'fold-btn'; b.type = 'button'; b.setAttribute('data-action', 'card-fold'); b.setAttribute('aria-label', 'Collapse or expand this card'); b.title = 'Collapse / expand'; b.textContent = '▾';
@@ -5902,6 +5907,8 @@
     'skip-break': () => skipBreak(),
     'mind-tag': (el) => { mindState().tag = mindState().tag === el.dataset.k ? '' : el.dataset.k; document.querySelectorAll('.mind-tag').forEach((b) => b.classList.toggle('on', b.dataset.k === mindState().tag)); },
     'mind-save': () => mindSave(),
+    'mind-hide': (el) => { const c = el.closest('.mind'); if (c) c.classList.add('closing'); setTimeout(() => { mindSetHidden(true); render(); }, 230); },
+    'mind-show': () => { mindSetHidden(false); ui.mindIn = true; render(); ui.mindIn = false; const ta = document.querySelector('.mind-ta'); if (ta) ta.focus({ preventScroll: true }); },
     'switch-topic': () => {
       const t = data.timer; if (!t) return;
       const topics = live(data.topics).filter((x) => x.type === t.type);

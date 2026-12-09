@@ -1358,3 +1358,23 @@ html:has(body.focus-lock), body.focus-lock, body.focus-lock #main { overflow: hi
 .mind-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 8px; }
 .rt-ed small, .jr-text.rich small { display: block; margin: 12px 0 0; font-size: 11.5px; font-weight: 600; color: #475569; }
 .rt-ed blockquote, .jr-text.rich blockquote { margin: 2px 0 6px; padding: 6px 12px; border-left: 3px solid #93c5fd; background: #f3f7ff; border-radius: 0 10px 10px 0; color: inherit; }
+
+/* v112: hide / show for the note card */
+.mind { overflow: hidden; max-height: 600px; transition: max-height .22s ease, opacity .2s ease, transform .22s ease, padding .22s ease, margin .22s ease; }
+.mind.closing { max-height: 0; opacity: 0; transform: translateY(-10px); padding-top: 0; padding-bottom: 0; margin-top: 0 !important; border-width: 0; }
+.mind.mind-in { animation: mindIn .24s ease; }
+@keyframes mindIn { from { opacity: 0; transform: translateY(-10px); max-height: 0; } to { opacity: 1; transform: none; max-height: 600px; } }
+.mind h2 { margin-bottom: 10px; }
+.mind-hide { display: inline-flex; align-items: center; gap: 5px; border: 1px solid #dbe5f5; background: #f6f9ff; color: #475569; border-radius: 99px; padding: 4px 11px 4px 12px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; transition: background .15s, color .15s, border-color .15s; }
+.mind-hide:hover { background: #eaf2ff; color: #1d4ed8; border-color: #93c5fd; }
+.mind-show { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; margin-top: 12px; padding: 9px 14px; border: 1px dashed #b9cdf2; background: #f6f9ff; border-radius: 14px; font: inherit; font-size: 13px; font-weight: 600; color: #334155; cursor: pointer; }
+.mind-show b { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: #1d4ed8; }
+.mind-show:hover { background: #eaf2ff; border-color: #93c5fd; }
+
+/* v113: hidden note card = a slim vertical tab on the right (wide screens) */
+@media (min-width: 1500px) {
+  .timer-row.mind-tab { display: grid; grid-template-columns: minmax(0, 1fr) 46px; gap: 12px; align-items: stretch; }
+  .timer-row.mind-tab .mind-show { margin-top: 0; width: auto; height: auto; justify-content: space-between; align-items: center; writing-mode: vertical-rl; padding: 16px 8px; border-radius: 16px; gap: 14px; }
+  .timer-row.mind-tab .mind-show b { gap: 6px; }
+  .timer-row.mind-tab .mind-show svg { transform: rotate(90deg); }
+}
