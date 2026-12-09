@@ -701,6 +701,10 @@
   }
 
   // A soft bell: a few sine partials with a quick attack and a long, quiet decay.
+  // v110: every sound has its own switch (Settings > Sounds); 'sound' stays as the master switch
+  const SOUNDS = [['timerEnd', 'A countdown timer ends', 'Time is up for a countdown you started'], ['blockTime', 'A timetable block reaches its planned time', 'A stopwatch block hits the end of its slot'], ['roundDone', 'A round is completed', 'Each finished hour of the chain'], ['breakOffer', 'The break offer opens', 'When a round is done and it asks how you want to break'], ['chainWarn', '3 minutes left to keep the chain', 'Warning while you are on a break'], ['breakEnd', 'A break ends', 'Break or emergency break countdown finished, time to come back'], ['pauseLong', 'A pause has lasted too long', 'The long pause reminder']];
+  const soundFlag = (k) => (k === 'blockTime' ? data.settings.blockTing !== false : !(data.settings.sounds && data.settings.sounds[k] === false));
+  const soundOn = (k) => data.settings.sound !== false && soundFlag(k);
   let audioCtx = null;
   function getAudio() {
     try {
@@ -770,7 +774,7 @@
       const lp = longPauseMin();
       if (lp && !t.pauseAlerted && ps >= lp * 60) {
         t.pauseAlerted = true; t.overAlerted = true; persist(true);
-        if (data.settings.sound !== false) ting();
+        if (soundOn('pauseLong')) ting();
         toast(`Still on a break? You have been paused for ${short(Math.round(ps))}`);
         try { if ('Notification' in window) { Notification.requestPermission().then((p) => { if (p === 'granted') new Notification('Still paused', { body: `${t.topic || defaultLabel(t.type)} has been paused for ${short(Math.round(ps))}` }); }); } } catch { /* ignore */ }
       } else if (allowed && !t.overAlerted && used >= allowed) {
@@ -784,7 +788,7 @@
 
     if ((over || pOver) && !t.alerted && t.startedAt) {
       t.alerted = true; persist(true);
-      if (data.settings.sound !== false && (over || data.settings.blockTing !== false)) ting();
+      if (soundOn(over ? 'timerEnd' : 'blockTime')) ting();
       const label = t.topic || defaultLabel(t.type);
       toast(over ? `Time is up: ${label}` : `Planned time reached: ${label}. Carry on or stop when you are done`);
       try { if ('Notification' in window) { Notification.requestPermission().then((p) => { if (p === 'granted') new Notification('Time is up', { body: label }); }); } } catch { /* ignore */ }
@@ -2414,8 +2418,10 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 108, APP_DATE = '7 Dec 2026';
+  const APP_VERSION = 110, APP_DATE = '9 Dec 2026';
   const CHANGELOG = [
+    [110, '9 Dec', 'Every sound has its own on/off switch in Settings: countdown ends, timetable block reaches its time, round completed, break offer opens, 3 minutes left to keep the chain, break ends, long pause reminder. Each has a ▶ button to hear it. The top switch still turns all sounds off.'],
+    [109, '9 Dec', 'Timetable block sheet redone: the notes no longer spill out of the card (a stray closing tag since v105 was cutting it short). Start and Length are now one compact row each (−30 −5 +5 +30), with quick lengths below, and your session notes sit in a scrolling panel, newest first. New Delete button after Edit removes the block. Main topics no longer shows the notes under each topic (they stay on the timeline badge and in the block sheet).'],
     [108, '7 Dec', 'The Active break in the break picker is now a free workout: up to 60 minutes of it keeps your chain and does not use the break bank (before, only a workout you logged yourself was free). The picker shows "free workout" and the right back-by time, and the timer counts the same way.'],
     [107, '7 Dec', 'Pausing is free in Round 1 of a chain (no round reward yet, and no break to take). A pause you start in Round 2 or later still costs the pause fee. The timer shows "Pausing is free in Round 1" while it applies.'],
     [106, '7 Dec', 'Night shift: the chain no longer resets at midnight. If you keep studying through it, Round 5 at 11:40 pm is followed by Round 6 and 7 after midnight, with the break bank carried over too. Each round pays on the day it is finished. A lost chain can now be bought back for 7 hours after your last study (before: until the end of the day); after that it is gone and the next study starts Round 1. Days up to 7 Dec are unchanged; this starts tonight.'],
@@ -2595,15 +2601,15 @@
             <div class="field"><label>Longest gap counted as break (minutes)</label>
               <input type="number" min="10" max="720" step="10" data-change="gap-cap" value="${gapCapMin()}"></div>
             <div class="field"><label class="chk"><input type="checkbox" data-change="ask-focus" ${data.settings.askFocus !== false ? 'checked' : ''}> Ask for a focus rating when I stop a timer</label></div>
-            <div class="field"><label class="chk"><input type="checkbox" data-change="sound" ${data.settings.sound !== false ? 'checked' : ''}> Play a soft bell when a countdown ends</label>
-              <div><button class="btn sm" data-action="sound-test">Play sound</button></div></div>
+            <div class="field snd"><label class="chk"><input type="checkbox" data-change="sound" ${data.settings.sound !== false ? 'checked' : ''}> <b>Sounds</b> (master switch)</label>
+              <div class="snd-list">${SOUNDS.map(([k, name, sub]) => `<div class="snd-row ${data.settings.sound === false ? 'off' : ''}"><label class="chk"><input type="checkbox" data-change="sound-key" data-k="${k}" ${soundFlag(k) ? 'checked' : ''}> <span>${name}<small>${sub}</small></span></label><button class="btn sm" data-action="sound-test">▶</button></div>`).join('')}</div></div>
             <div class="field"><label>Start timetable blocks as</label>
               <select data-change="block-mode"><option value="stopwatch" ${data.settings.blockMode !== 'countdown' ? 'selected' : ''}>Stopwatch (counts up, never stops on its own)</option><option value="countdown" ${data.settings.blockMode === 'countdown' ? 'selected' : ''}>Countdown to the block's end</option></select></div>
             <div class="field"><label>Default length of a block added from your topics (minutes)</label><input type="number" min="5" max="480" step="5" data-change="block-min" value="${data.settings.blockMin || 60}"></div>
             <div class="field"><label>Pause budget (minutes of pause per hour of session, 0 = off)</label><input type="number" min="0" max="60" step="1" data-change="pause-budget" value="${data.settings.pauseBudget === undefined ? 10 : data.settings.pauseBudget}"></div>
             <div class="field"><label>Remind me when a pause lasts this long (minutes, 0 = off)</label><input type="number" min="0" max="240" step="5" data-change="long-pause" value="${data.settings.longPause === undefined ? 15 : data.settings.longPause}"></div>
             <div class="field"><label class="chk"><input type="checkbox" data-change="lock-other" ${data.settings.lockOther ? 'checked' : ''}> Also lock the app while a workout or other non-study timer runs (study always locks; breaks and sleep never do)</label></div>
-            <div class="field"><label class="chk"><input type="checkbox" data-change="block-ting" ${data.settings.blockTing !== false ? 'checked' : ''}> Soft bell when a stopwatch block reaches its planned time</label></div>
+            
             <div class="row">
               <button class="btn" data-action="export">Export backup</button>
               <button class="btn" data-action="import">Import &amp; merge</button>
@@ -2951,7 +2957,7 @@
       const pb = plannedOf(i.text), sd = studied(i.text);
       return `<li class="${i.done || sd ? 'done' : ''}">
         <input type="checkbox" data-change="imp-done" data-id="${i.id}" ${i.done ? 'checked' : ''} aria-label="Covered">
-        <div class="imp-wrap"><input class="imp-item" data-bind="imp-item" data-id="${i.id}" value="${esc(i.text)}" aria-label="Topic"><small class="imp-meta">${esc(topicMeta(idx.get(i.text.trim().toLowerCase())))}${noteTag(i.text)}</small>${topicNotesHtml(i.text, 'm:' + i.id)}</div>
+        <div class="imp-wrap"><input class="imp-item" data-bind="imp-item" data-id="${i.id}" value="${esc(i.text)}" aria-label="Topic"><small class="imp-meta">${esc(topicMeta(idx.get(i.text.trim().toLowerCase())))}${noteTag(i.text)}</small></div>
         ${sd ? '<span class="ib-state ok">Studied</span>' : ''}
         ${pb ? `<span class="ib-state">${pb.start}–${pb.end}</span>`
           : `<span class="ib-add"><button class="btn sm primary" data-action="ib-add" data-id="${i.id}" title="Add to the timeline">+ Timeline</button><button class="btn sm" data-action="ib-more" data-id="${i.id}" aria-label="Choose length and time">▾</button></span>`}
@@ -3182,14 +3188,16 @@
     btn.push(`<button class="btn" data-action="bs-skip" data-id="${id}">${st.key === 'skipped' ? 'Unskip' : 'Skip'}</button>`);
     if (!st.act && b.topic && !['break', 'sleep'].includes(skind(b))) btn.push(`<button class="btn" data-action="bs-park" data-id="${id}">Save for tomorrow</button>`);
     btn.push(`<button class="btn" data-action="bs-edit" data-id="${id}">Edit</button>`);
+    btn.push(`<button class="btn danger" data-action="tt-del-modal" data-id="${id}">Delete</button>`);
     $('#modal-root').innerHTML = `
       <div class="overlay" data-action="modal-bg">
-        <div class="modal" role="dialog" aria-label="Block">
+        <div class="modal bs" role="dialog" aria-label="Block">
           <h3>${esc(b.topic || defaultLabel(b.type))}</h3>
           <p class="note" style="margin:-6px 0 12px">${b.start}–${b.end} · ${fmtDur(dur)} · ${st.label}${act}</p>
-          <div class="field"><label>Start <b>${b.start}</b></label><div class="dchips bs-step">${[-30, -15, -5, 5, 15, 30].map((m) => `<button class="dchip" data-action="bs-shift" data-id="${id}" data-m="${m}">${m > 0 ? '+' : '−'}${Math.abs(m)}</button>`).join('')}</div></div>
-          <div class="field"><label>Length <b>${fmtDur(dur)}</b></label><div class="dchips bs-step">${[-30, -15, -5, 5, 15, 30].map((m) => `<button class="dchip" data-action="bs-grow" data-id="${id}" data-m="${m}">${m > 0 ? '+' : '−'}${Math.abs(m)}</button>`).join('')}</div><div class="dchips" style="margin-top:6px">${DUR_PRESETS.map(([m, l]) => `<button class="dchip ${dur === m ? 'on' : ''}" data-action="bs-dur" data-id="${id}" data-m="${m}">${l}</button>`).join('')}</div></div></div>
-          ${(() => { const ns = b.topic ? topicNotes(b.topic) : []; return ns.length ? `<div class="field"><label>💬 Notes from your sessions</label>${notesList(ns)}</div>` : ''; })()}
+          <div class="bs-row"><span class="bs-l">Start</span><div class="bs-st">${[-30, -5].map((m) => `<button class="bs-b" data-action="bs-shift" data-id="${id}" data-m="${m}">−${Math.abs(m)}</button>`).join('')}<b>${b.start}</b>${[5, 30].map((m) => `<button class="bs-b" data-action="bs-shift" data-id="${id}" data-m="${m}">+${m}</button>`).join('')}</div></div>
+          <div class="bs-row"><span class="bs-l">Length</span><div class="bs-st">${[-30, -5].map((m) => `<button class="bs-b" data-action="bs-grow" data-id="${id}" data-m="${m}">−${Math.abs(m)}</button>`).join('')}<b>${fmtDur(dur)}</b>${[5, 30].map((m) => `<button class="bs-b" data-action="bs-grow" data-id="${id}" data-m="${m}">+${m}</button>`).join('')}</div></div>
+          <div class="bs-pre">${DUR_PRESETS.map(([m, l]) => `<button class="dchip ${dur === m ? 'on' : ''}" data-action="bs-dur" data-id="${id}" data-m="${m}">${l}</button>`).join('')}</div>
+          ${(() => { const ns = b.topic ? topicNotes(b.topic) : []; return ns.length ? `<div class="bs-nh">💬 Notes from your sessions <small>${ns.length} · newest first</small></div><div class="bs-notes">${notesList(ns)}</div>` : ''; })()}
           ${st.act > 0 || st.key === 'skipped' ? '' : '<p class="note" style="margin-bottom:10px">Start it to track the time. Once you have studied some of it you can mark it done.</p>'}
           <div class="foot wrap">${btn.join('')}<button class="btn" data-action="modal-close">Close</button></div>
         </div>
@@ -5260,7 +5268,7 @@
   function roundDialog(t, early) {
     const r = ui.round = ui.round || { snooze: 0, untilStop: null }, rs = roundNow(), acts = breakActs();
     r.snooze = Date.now() + 600000;
-    if (!early && data.settings.sound !== false) ting();
+    if (!early && soundOn('breakOffer')) ting();
     let sel = 0;
     const bankMin = Math.floor(rs.bank / 60), allowM = Math.round(rs.allow / 60);
     const lens = acts.map((x) => (rs.bankOn && x.kind !== 'cat') ? Math.min(10, Math.max(5, bankMin)) : x.len);
@@ -5349,17 +5357,17 @@
       const rn = roundNow();
       if (rn.bankOn) { // v84: no stop at the hour. The round pays at once and the break is banked
         if (r.seenN === undefined || r.seenN > rn.doneN) r.seenN = rn.doneN;
-        if (rn.doneN > r.seenN) { const k0 = rn.k - 1, p = roundPts(k0); r.seenN = rn.doneN; if (data.settings.sound !== false) ting(); toast(`Round ${k0} done${p ? ` · +${p}` : ''} · ${BANK_PER / 60} min break banked`); }
+        if (rn.doneN > r.seenN) { const k0 = rn.k - 1, p = roundPts(k0); r.seenN = rn.doneN; if (soundOn('roundDone')) ting(); toast(`Round ${k0} done${p ? ` · +${p}` : ''} · ${BANK_PER / 60} min break banked`); }
         return;
       }
       if (Date.now() < r.snooze || r.untilStop === t.id) return;
       if (rn.acc >= ROUND_SEC) roundDialog(t);
     } else if ((t.emergency || t.roundBreak) && t.startedAt && !t.warned3) {
       const rs = roundNow(), dl = rs.lastEn ? rs.lastEn + (t.emergency ? emSecOf(rs) : retWin(t, rs)) * 1000 : 0;
-      if (dl && (rs.bankOn ? rs.k >= 2 : rs.acc >= ROUND_SEC) && Date.now() >= dl - 180000 && Date.now() < dl) { t.warned3 = true; persist(true); if (data.settings.sound !== false) ting(); toast('About 3 minutes left to keep your chain'); }
-      if ((t.emergency || t.roundBreak) && t.mode === 'countdown' && el >= t.targetSec && !t.backAsked) { t.backAsked = true; persist(true); if (data.settings.sound !== false) ting(); backDialog(); }
+      if (dl && (rs.bankOn ? rs.k >= 2 : rs.acc >= ROUND_SEC) && Date.now() >= dl - 180000 && Date.now() < dl) { t.warned3 = true; persist(true); if (soundOn('chainWarn')) ting(); toast('About 3 minutes left to keep your chain'); }
+      if ((t.emergency || t.roundBreak) && t.mode === 'countdown' && el >= t.targetSec && !t.backAsked) { t.backAsked = true; persist(true); if (soundOn('breakEnd')) ting(); backDialog(); }
     } else if ((t.emergency || t.roundBreak) && t.mode === 'countdown' && t.startedAt && el >= t.targetSec && !t.backAsked) {
-      t.backAsked = true; persist(true); if (data.settings.sound !== false) ting(); backDialog();
+      t.backAsked = true; persist(true); if (soundOn('breakEnd')) ting(); backDialog();
     }
   }
 
@@ -6131,6 +6139,7 @@
     'pause-budget': (el) => { data.settings.pauseBudget = Math.min(60, Math.max(0, parseInt(el.value, 10) || 0)); touch(data.settings); persist(true); toast('Updated'); },
     'long-pause': (el) => { data.settings.longPause = Math.min(240, Math.max(0, parseInt(el.value, 10) || 0)); touch(data.settings); persist(true); toast('Updated'); },
     'lock-other': (el) => { data.settings.lockOther = !!el.checked; touch(data.settings); persist(true); render(); },
+    'sound-key': (el) => { const k = el.dataset.k; if (k === 'blockTime') data.settings.blockTing = !!el.checked; else data.settings.sounds = Object.assign({}, data.settings.sounds, { [k]: !!el.checked }); touch(data.settings); persist(true); if (el.checked && data.settings.sound !== false) ting(); },
     'block-ting': (el) => { data.settings.blockTing = !!el.checked; touch(data.settings); persist(true); },
     'ask-focus': (el) => { data.settings.askFocus = !!el.checked; touch(data.settings); persist(true); },
     sound: (el) => { data.settings.sound = !!el.checked; touch(data.settings); persist(true); if (el.checked) ting(); },

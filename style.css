@@ -1314,3 +1314,30 @@ html:has(body.focus-lock), body.focus-lock, body.focus-lock #main { overflow: hi
 .drag-tip { position: fixed; z-index: 3000; transform: translateX(-50%); background: #0f172a; color: #fff; font-weight: 700; font-size: 14px; padding: 8px 14px; border-radius: 12px; pointer-events: none; box-shadow: 0 6px 18px rgba(15, 23, 42, .3); white-space: nowrap; }
 .bs-step { gap: 5px; }
 @media (pointer: coarse) { .tb-rs { height: 20px; } .tb-rs::after { bottom: 6px; width: 34px; height: 4px; } }
+
+/* v109: block sheet, compact steppers + a scrolling notes panel */
+.modal.bs { max-width: 460px; }
+.bs-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border: 1px solid var(--line, #dbe5f5); border-radius: 12px; margin-top: 8px; }
+.bs-l { font-size: 12px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: #64748b; }
+.bs-st { display: flex; align-items: center; gap: 5px; }
+.bs-st b { min-width: 54px; text-align: center; font-size: 15px; }
+.bs-b { border: 1px solid #dbe5f5; background: #fff; border-radius: 99px; min-width: 40px; height: 34px; padding: 0 8px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; color: #0f172a; }
+.bs-b:active { background: #eff6ff; }
+.bs-pre { display: flex; gap: 6px; margin-top: 8px; }
+.bs-pre .dchip { flex: 1; text-align: center; }
+.bs-nh { margin-top: 14px; font-size: 12px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: #64748b; display: flex; justify-content: space-between; gap: 8px; }
+.bs-nh small { font-weight: 600; text-transform: none; letter-spacing: 0; }
+.bs-notes { max-height: 170px; overflow-y: auto; margin-top: 2px; padding-right: 2px; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; border-radius: 10px; }
+.bs-notes .nt-list { margin-top: 0; }
+.modal.bs .foot { margin-top: 14px; }
+.modal.bs .foot .btn.primary { flex: 1.4 1 90px; }
+.modal.bs .foot .btn { flex: 1 1 auto; }
+
+/* v110: sound switches */
+.snd-list { margin-top: 8px; border: 1px solid #e3e9f5; border-radius: 12px; overflow: hidden; }
+.snd-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border-top: 1px solid #eef2fa; }
+.snd-row:first-child { border-top: 0; }
+.snd-row.off { opacity: .5; }
+.snd-row small { display: block; color: #64748b; font-size: 11.5px; font-weight: 400; }
+.snd-row .chk { flex: 1; min-width: 0; }
+.snd-row input[type=checkbox] { flex: none; width: 18px; height: 18px; }
