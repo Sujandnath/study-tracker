@@ -185,6 +185,8 @@
     d.version = 1;
     d.deviceId = d.deviceId || base.deviceId;
     for (const k of ['topics', 'subjects', 'rewards', 'redemptions', 'pauses', 'pointsLog', 'loans', 'repayments', 'presets', 'sessions', 'templates', 'quotes', 'habits']) if (!Array.isArray(d[k])) d[k] = base[k] || [];
+    // v120: chain prizes that were auto-redeemed before the Loot card existed go back into the Loot card, unused
+    d.redemptions.forEach((r) => { if (r && r.chainPrize && !r.noPrize && r.pending === undefined && !r.deleted) { r.pending = true; r.lootName = r.lootName || String(r.name || '').replace(/ \(chain prize\)$/, ''); r.updatedAt = Date.now(); } });
     if (!d.plans || typeof d.plans !== 'object' || Array.isArray(d.plans)) d.plans = {};
     if (!Array.isArray(d.categories)) d.categories = [];
     BUILTIN_CATS.forEach((b) => { if (!d.categories.some((x) => x.id === b.id)) d.categories.push({ ...b, updatedAt: 0 }); });
@@ -2458,8 +2460,9 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 119, APP_DATE = '11 Dec 2026';
+  const APP_VERSION = 120, APP_DATE = '11 Dec 2026';
   const CHANGELOG = [
+    [120, '11 Dec', 'New Loot card in the Shop (above Recently redeemed). Boss loot and chain prizes now wait there until you use them, instead of chain prizes being redeemed automatically. The same kind stacks (Song break ×2), the list shows 4 and scrolls, and "Use" spends one. The old Boss loot strip at the top of the Shop is gone. Chain prizes already won are moved into the Loot card unused. Undo on a used chain prize puts it back in the Loot card.'],
     [119, '11 Dec', 'Fixed the Weekly boss card: its goal rows (Study hours, Study 1h+ days, Every subject) had spread across the whole width since the block popup update, because both used the same style name. The popup now has its own, and the boss rows are compact again.'],
     [118, '11 Dec', 'Chain loot every 2 rounds. From Round 4 on, every even round (4, 6, 8, 10, 12, 14…) drops a free prize from your shop, with no end. The milestone bonus points are off by default (the loot is the reward; you can still set them in points settings), and the +25 for a new best chain stays. The big-prize (1,999+) chance stays at the Round 8 setting (2%) from Round 8 on. The Focus chain card now shows a "Next loot" line with the round and the study time still to go.'],
     [117, '10 Dec', 'Chain prizes now follow a price curve instead of tiers: cheaper rewards are likelier, dearer ones rarer, worked out fresh from your live shop prices each time, so changed prices and new or deleted rewards adapt on their own. Rewards of 1,999+ stay rare: their total chance is 0.5% / 1% / 2% at Round 4 / 6 / 8 (changeable in points settings). The toast shows a rarity and the real chance. Also fixed the Rest day: one won from boss loot said "under 0 points" and made nothing free; it now uses the shop price of the Rest day.'],
@@ -4163,6 +4166,26 @@
       ${li && c.weeks[lastWs] && addDays(lastWs, 6) >= c.first ? `<div class="note bs-last">Last week: ${li.win ? 'defeated ✓' : `not beaten (${short(bossAt(c, li, addDays(lastWs, 6)).hrs)} of ${short(li.target)}) · level ${info.level}`}</div>` : ''}
     </div>`;
   }
+  // v120: the Loot card. Boss loot and chain prizes wait here until you use them; the same kind stacks (Song break x2).
+  const lootPending = () => live(data.redemptions).filter((x) => x.pending).sort((a, b) => (a.updatedAt || 0) - (b.updatedAt || 0));
+  function lootItems() {
+    const g = new Map();
+    const add = (key, o) => { const x = g.get(key) || { key, n: 0, ids: [], ...o }; x.n++; if (o.id) x.ids.push(o.id); if (o.ws) (x.wss = x.wss || []).push(o.ws); g.set(key, x); };
+    bossTray(bossCtx()).forEach((t) => add('boss:' + t.kind, { icon: t.icon, name: t.name, from: 'Boss loot', rarity: t.rarity, ws: t.ws }));
+    const rwByName = new Map(live(data.rewards).map((r) => [r.name, r]));
+    lootPending().forEach((x) => { const nm = x.lootName || String(x.name || '').replace(/ \(chain prize\)$/, ''), rw = rwByName.get(nm); add('chain:' + nm, { icon: rw ? rwIcon(rw) : '🎁', name: nm, from: 'Chain loot', rarity: x.rar && x.rar !== 'Common' ? x.rar.toLowerCase() : '', id: x.id }); });
+    return [...g.values()];
+  }
+  function lootCardHtml() {
+    const items = lootItems(), total = items.reduce((n, x) => n + x.n, 0);
+    const rows = items.map((x) => `<div class="sh-row lt-row"><span class="sh-ic" style="background:${rwTint(x.icon)}">${esc(x.icon)}</span><span class="sh-nm">${esc(x.name)}${x.n > 1 ? ` <b class="lt-x">×${x.n}</b>` : ''}${x.rarity ? ` <span class="bs-rar ${x.rarity}">${esc(x.rarity)}</span>` : ''}<small class="lt-from">${x.from}</small></span><button class="btn sm primary" data-action="loot-use" ${x.ws ? `data-ws="${x.wss[0]}"` : `data-id="${x.ids[0]}"`}>Use${x.n > 1 ? ' one' : ''}</button></div>`).join('');
+    return `<div class="card shop-loot"><h2>🎒 Loot <small>${total ? `${total} waiting · from bosses and chains` : 'from bosses and chains'}</small></h2>${rows ? `<div class="lt-list">${rows}</div>` : '<div class="note">Nothing yet. Beat a weekly boss or reach Round 4 of a chain.</div>'}</div>`;
+  }
+  function lootUseChain(id) {
+    const x = live(data.redemptions).find((r) => r.id === id && r.pending); if (!x) return;
+    x.pending = false; x.date = todayStr(); touch(x); persist(true); render();
+    toast(`${x.lootName || x.name} used`, () => { x.pending = true; touch(x); persist(true); render(); });
+  }
   function bossUse(ws) {
     const c = bossCtx(), t = bossTray(c).find((x) => x.ws === ws); if (!t) return;
     const today = todayStr();
@@ -4584,7 +4607,7 @@
       if (x.repaid) auto += x.repaid;
       if (!x.finished && x.pendingItems) pendingItems = x.pendingItems;
     }
-    const reds = live(data.redemptions).filter((x) => x.date >= rg.from && x.date <= rg.to).sort((x, y) => (y.date > x.date ? 1 : y.date < x.date ? -1 : 0));
+    const reds = live(data.redemptions).filter((x) => !x.pending && !x.noPrize && x.date >= rg.from && x.date <= rg.to).sort((x, y) => (y.date > x.date ? 1 : y.date < x.date ? -1 : 0));
     const spent = reds.reduce((n, x) => n + x.cost, 0);
     const loans = live(data.loans).filter((x) => x.date >= rg.from && x.date <= rg.to);
     const borrowed = loans.reduce((n, x) => n + x.principal, 0), fees = loans.reduce((n, x) => n + x.fee, 0);
@@ -4798,8 +4821,8 @@
     const price = (x) => (x.st.free ? 0 : x.st.price);
     list.sort((a, b) => sh.sort === 'high' ? price(b) - price(a) : sh.sort === 'low' ? price(a) - price(b) : ((b.st.ok ? 1 : 0) - (a.st.ok ? 1 : 0)) || price(a) - price(b));
     const nReady = all.filter((x) => x.st.ok).length;
-    const tray = bossTray(bossCtx());
-    const trayHtml = tray.length ? `<div class="card shop-loot"><h2>⚔️ Boss loot <small>from the bosses you beat</small></h2>${tray.map((t) => `<div class="sh-row"><span class="sh-ic" style="background:${rwTint(t.icon)}">${t.icon}</span><span class="sh-nm">${esc(t.name)} <span class="bs-rar ${t.rarity}">${t.rarity}</span></span><span class="bs-mini" title="${esc(t.look.name)}" style="background:${bossArt(t.look.idx, t.level).bg}">${bossArt(t.look.idx, t.level).svg}</span><span class="note bs-from">${esc(t.look.name)}</span><button class="btn sm primary" data-action="loot-use" data-ws="${t.ws}">Use now</button></div>`).join('')}</div>` : '';
+    const lootCard = lootCardHtml();
+    const trayHtml = '';
     const tokenNotes = (() => { const n = []; const rdb = restBought(today); if (rdb) n.push(`Rest day: every reward under ${restLimit(rdb)} points is free today (once each)`);
       redLive().filter((r) => r.special === 'shield' && (r.for || r.date) >= today).forEach((r) => n.push(`Streak shield active for ${(r.for || r.date) === today ? 'today' : fmtShort(r.for || r.date)}`));
       if (discToken(today)) n.push(`Goal discount ready: ${v.discPct}% off your next goal-gated reward today`);
@@ -4818,7 +4841,7 @@
         <div class="shop-manage"><button class="linkbtn" data-action="rw-edit" data-id="${r.id}">Edit</button><button class="linkbtn dng" data-action="rw-del" data-id="${r.id}">Delete</button></div>
       </div>`;
     };
-    const hist = live(data.redemptions).sort((x, y) => (y.date > x.date ? 1 : y.date < x.date ? -1 : (y.updatedAt || 0) - (x.updatedAt || 0))).slice(0, 15);
+    const hist = live(data.redemptions).filter((x) => !x.pending && !x.noPrize).sort((x, y) => (y.date > x.date ? 1 : y.date < x.date ? -1 : (y.updatedAt || 0) - (x.updatedAt || 0))).slice(0, 15);
     const shown = sh.more ? hist : hist.slice(0, 5), rwById = new Map(live(data.rewards).map((r) => [r.id, r]));
     const histHtml = hist.length ? `<div class="card shop-hist"><h2>Recently redeemed</h2>${shown.map((x) => { const rw = rwById.get(x.rewardId) || { name: x.name, special: x.special }, ic = rwIcon(rw);
         return `<div class="sh-row"><span class="sh-ic" style="background:${rwTint(ic)}">${esc(ic)}</span><span class="sh-nm">${esc(x.name)}</span><span class="note">${fmtShort(x.date)}</span><b class="neg">${x.free ? 'Free' : '−' + x.cost}</b><button class="linkbtn" data-action="rd-undo" data-id="${x.id}">Undo</button></div>`; }).join('')}
@@ -4828,13 +4851,13 @@
       <div class="page-head"><div><h1>Shop</h1><p class="sub">Spend your points on things you enjoy</p></div>
         <div class="shop-bal"><div><span class="lbl">Your points</span><b>${pts.A.toLocaleString('en-IN')}</b></div>${nReady ? `<span class="shop-n">${nReady} ready</span>` : ''}</div></div>
       ${tokenNotes}
-      ${trayHtml}
       <div class="shop-bar"><div class="shop-chips">${cats.map(([k, l]) => `<button class="shop-pill ${sh.cat === k ? 'on' : ''}" data-action="shop-cat" data-v="${k}">${l}</button>`).join('')}</div>
         <select data-change="shop-sort" aria-label="Sort" style="width:auto"><option value="ready" ${sh.sort === 'ready' ? 'selected' : ''}>Ready first</option><option value="low" ${sh.sort === 'low' ? 'selected' : ''}>Price: low to high</option><option value="high" ${sh.sort === 'high' ? 'selected' : ''}>Price: high to low</option></select>
         <button class="btn primary" data-action="rw-add">+ New reward</button></div>
       ${!live(data.rewards).some((r) => NEW_SPECIALS.includes(r.special)) && live(data.rewards).length ? '<div class="pt-pending" style="margin:0 0 12px"><div class="note">New special rewards are available: streak shield, goal discount and loan fee waiver. <button class="linkbtn" data-action="rw-add-specials">Add them</button></div></div>' : ''}
       ${list.length ? `<div class="shop-grid">${list.map(card).join('')}</div>`
         : `<div class="card"><div class="empty"><b>No rewards yet</b>Add things you would enjoy and set what they cost.<div style="margin-top:12px"><button class="btn sm" data-action="rw-suggest">Add suggested rewards</button></div></div></div>`}
+      ${lootCard}
       ${histHtml}`;
   }
   function pageRewards() {
@@ -4984,10 +5007,10 @@
       const key = `${todayStr()}:${e.k}:${rn.events.slice(0, i).filter((x) => x.k === e.k).length}`; // the date, the round and which time today it was reached
       if (live(data.redemptions).some((x) => x.prizeKey === key)) return;
       const pr = msPickPrize(e.k), bonus = ptv()['msR' + msKey(e.k)] || 0;
-      data.redemptions.push(touch({ id: uid(), rewardId: '', name: pr ? `${pr.name} (chain prize)` : `Round ${e.k} milestone`, cost: 0, date: todayStr(), prizeKey: key, chainPrize: e.k, ...(pr ? {} : { noPrize: true }) }));
+      data.redemptions.push(touch({ id: uid(), rewardId: '', name: pr ? `${pr.name} (chain prize)` : `Round ${e.k} milestone`, cost: 0, date: todayStr(), prizeKey: key, chainPrize: e.k, ...(pr ? { pending: true, lootName: pr.name, lootRid: pr.id, rar: pr.rarity } : { noPrize: true }) }));
       changed = true;
       if (soundOn('roundDone')) ting();
-      toast(`🏆 Round ${e.k} milestone!${bonus ? ` +${bonus} points` : ''}${pr ? ` and a free prize: ${pr.name} (${pr.rarity} · ${pr.odds >= 0.1 ? Math.round(pr.odds * 100) : (pr.odds * 100).toFixed(1)}% chance)` : ''}`);
+      toast(`🏆 Round ${e.k} milestone!${bonus ? ` +${bonus} points` : ''}${pr ? ` and a free prize: ${pr.name} (${pr.rarity} · ${pr.odds >= 0.1 ? Math.round(pr.odds * 100) : (pr.odds * 100).toFixed(1)}% chance) · in your Shop loot` : ''}`);
     });
     const cur = rn.maxK;
     if (data.settings.chainBest === undefined) { data.settings.chainBest = Math.max(cur, chainStats().best); touch(data.settings); changed = true; }
@@ -5758,7 +5781,7 @@
     },
     // --- rewards
     'boss-tier': (el) => { const c = bossCtx(), info = bossInfo(c, weekStart(c.td)); if (!info || bossAt(c, info, c.td).hrs >= 3600) return; const st = data.settings; st.boss = st.boss || { tiers: {} }; st.boss.tiers = st.boss.tiers || {}; st.boss.tiers[info.ws] = el.dataset.t; touch(st); persist(true); render(); },
-    'loot-use': (el) => bossUse(el.dataset.ws),
+    'loot-use': (el) => el.dataset.ws ? bossUse(el.dataset.ws) : lootUseChain(el.dataset.id),
     'shop-open': () => { ui.page = 'shop'; render(); $('#main').scrollTop = 0; },
     'shop-back': () => { ui.page = 'rewards'; render(); $('#main').scrollTop = 0; },
     'shop-cat': (el) => { ui.shop.cat = el.dataset.v; render(); },
@@ -5806,7 +5829,7 @@
       }
       finish(todayStr());
     },
-    'rd-undo': (el) => { const x = live(data.redemptions).find((r) => r.id === el.dataset.id); if (x) { if (x.usedDisc) { const tk = data.redemptions.find((r) => r.id === x.usedDisc); if (tk) { tk.used = false; touch(tk); } } softDelete(x, `Returned ${x.cost} points for "${x.name}"`); } },
+    'rd-undo': (el) => { const x = live(data.redemptions).find((r) => r.id === el.dataset.id); if (x) { if (x.chainPrize && !x.noPrize) { x.pending = true; touch(x); persist(true); render(); toast(`${x.lootName || x.name} is back in your Loot`); return; } if (x.usedDisc) { const tk = data.redemptions.find((r) => r.id === x.usedDisc); if (tk) { tk.used = false; touch(tk); } } softDelete(x, `Returned ${x.cost} points for "${x.name}"`); } },
     'pt-lock': () => {
       if (ptLocked()) return;
       if (!confirm(`Lock all point values, prices and reward rules for ${LOCK_DAYS} days?\n\nYou will not be able to unlock early.`)) return;

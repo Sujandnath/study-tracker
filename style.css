@@ -1387,3 +1387,8 @@ html:has(body.focus-lock), body.focus-lock, body.focus-lock #main { overflow: hi
 .note.ten-note { text-align: center; }
 .btn.sm.ten, .btn.ten { border-color: #93c5fd; color: #1d4ed8; background: #f3f8ff; }
 .ch-loot{margin-top:6px}
+/* v120: Loot card */
+.lt-list { max-height: 248px; overflow-y: auto; margin-right: -6px; padding-right: 6px; }
+.lt-row { min-height: 61px; box-sizing: border-box; }
+.lt-x { background: #eaf1fe; color: var(--blue, #2563eb); border-radius: 99px; padding: 1px 8px; font-size: 13px; margin-left: 4px; }
+.lt-from { display: block; color: var(--muted, #64748b); font-size: 12px; font-weight: 600; margin-top: 1px; }
