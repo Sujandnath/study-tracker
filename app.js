@@ -754,7 +754,16 @@
       old.replaceWith(nu);
     } catch { /* ignore */ }
   }
+  // v123: tells the optional "Study Tracker Focus" browser extension whether a study timer is running (it blocks distracting sites only then)
+  let focusPub = { on: null, at: 0, topic: '' };
+  function focusPublish() {
+    const t = data && data.timer, on = !!(t && isStudyTimer(t) && !t.pausedAt && !t.roundBreak && !t.emergency), now = Date.now(), topic = on ? (t.topic || '') : '';
+    if (on === focusPub.on && topic === focusPub.topic && now - focusPub.at < 4000) return;
+    focusPub = { on, at: now, topic };
+    try { localStorage.setItem('studytracker-focus', JSON.stringify({ on, at: now, topic })); } catch (e) { /* private mode */ }
+  }
   function tick() {
+    focusPublish();
     const t = data && data.timer;
     const mini = $('#mini');
     const nowMs = Date.now();
@@ -1669,6 +1678,11 @@
   const mindState = () => (ui.mind = ui.mind || { tag: 'idea', text: '' });
   const mindHidden = () => { if (ui.mindHidden === undefined) { try { ui.mindHidden = localStorage.getItem('st-mind-hidden') === '1'; } catch (e) { ui.mindHidden = false; } } return ui.mindHidden; };
   const mindSetHidden = (on) => { ui.mindHidden = on; try { localStorage.setItem('st-mind-hidden', on ? '1' : '0'); } catch (e) { /* private mode */ } };
+  // v121: the notes written during this session/block are listed in the card (kept on the running timer, newest first)
+  function mindListHtml() {
+    const ns = ((data.timer && data.timer.notes) || []).slice().reverse();
+    return ns.length ? ns.map((n) => `<div class="mind-n"><small>${esc(n.meta)}</small><div>${esc(n.text).replace(/\n/g, '<br>')}</div></div>`).join('') : '<div class="mind-empty">Nothing written yet in this session.</div>';
+  }
   function mindCard() {
     if (!mindShown()) return '';
     if (mindHidden()) return '<button type="button" class="mind-show" data-action="mind-show"><span>💭 What\'s on your mind?</span><b>Show <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M2 4.5l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></b></button>';
@@ -1678,6 +1692,7 @@
       <div class="mind-tags">${MIND_TAGS.map(([k, e, n]) => `<button type="button" class="mind-tag ${m.tag === k ? 'on' : ''}" data-action="mind-tag" data-k="${k}">${e} ${n}</button>`).join('')}</div>
       <textarea class="mind-ta" data-bind="mind-text" rows="3" placeholder="Write it down, then keep going…">${esc(m.text)}</textarea>
       <div class="mind-foot"><span class="note">Goes to today's journal${todayN ? ` · ${todayN} saved today` : ''}</span><button class="btn primary sm" data-action="mind-save">Save</button></div>
+      <div class="mind-lh">This session</div><div class="mind-list" id="mind-list">${mindListHtml()}</div>
     </div>`;
   }
   function mindSave() {
@@ -1687,11 +1702,13 @@
     const meta = `${hhmm(Date.now())} · ${t ? (t.topic || defaultLabel(t.type)) : 'Study'}${tag ? ` · ${tag[1]} ${tag[2]}` : ''}`;
     const entry = `<small>${esc(meta)}</small><blockquote>${esc(txt).replace(/\n/g, '<br>')}</blockquote>`;
     jrSave(d, rtOf(data.journal[d]) + entry);
+    if (t) { t.notes = t.notes || []; t.notes.push({ meta, text: txt }); }
     m.text = ''; persist(true);
     const ed = ui.date === d && document.getElementById('journal-ed');
     if (ed) { ed.innerHTML = rtOf(data.journal[d]); ed.classList.remove('empty'); }
     toast('Saved to today\'s journal');
     const ta = document.querySelector('.mind-ta'); if (ta) { ta.value = ''; ta.focus(); }
+    const ml = document.getElementById('mind-list'); if (ml) ml.innerHTML = mindListHtml();
     const foot = document.querySelector('.mind-foot .note'); if (foot) foot.textContent = `Goes to today's journal · ${(rtText(rtOf(data.journal[d])).match(/\d\d:\d\d · /g) || []).length} saved today`;
   }
   // v111/114: "Just 10 minutes" - a no-pressure start. Stop any time with nothing lost; reaching 10 minutes pays a small bonus (a few times a day).
@@ -2460,8 +2477,11 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 120, APP_DATE = '11 Dec 2026';
+  const APP_VERSION = 123, APP_DATE = '11 Dec 2026';
   const CHANGELOG = [
+    [123, '11 Dec', 'The app now tells an optional browser extension (Study Tracker Focus, separate download) when a study timer is running, so it can block distracting websites only during study. Nothing changes in the app itself.'],
+    [122, '11 Dec', 'The "This session" notes list now always scrolls inside the "What\'s on your mind?" card, so many notes can never change the card\'s height (it stays exactly as tall as the timer).'],
+    [121, '11 Dec', 'The "What\'s on your mind?" card is now as tall as the timer card on wide screens, and under the box it lists everything you wrote during this session or block (newest first, scrolls when long), or says nothing was written yet.'],
     [120, '11 Dec', 'New Loot card in the Shop (above Recently redeemed). Boss loot and chain prizes now wait there until you use them, instead of chain prizes being redeemed automatically. The same kind stacks (Song break ×2), the list shows 4 and scrolls, and "Use" spends one. The old Boss loot strip at the top of the Shop is gone. Chain prizes already won are moved into the Loot card unused. Undo on a used chain prize puts it back in the Loot card.'],
     [119, '11 Dec', 'Fixed the Weekly boss card: its goal rows (Study hours, Study 1h+ days, Every subject) had spread across the whole width since the block popup update, because both used the same style name. The popup now has its own, and the boss rows are compact again.'],
     [118, '11 Dec', 'Chain loot every 2 rounds. From Round 4 on, every even round (4, 6, 8, 10, 12, 14…) drops a free prize from your shop, with no end. The milestone bonus points are off by default (the loot is the reward; you can still set them in points settings), and the +25 for a new best chain stays. The big-prize (1,999+) chance stays at the Round 8 setting (2%) from Round 8 on. The Focus chain card now shows a "Next loot" line with the round and the study time still to go.'],

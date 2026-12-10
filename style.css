@@ -1346,9 +1346,10 @@ html:has(body.focus-lock), body.focus-lock, body.focus-lock #main { overflow: hi
 .timer-row { display: block; }
 .timer-row .mind { margin-top: 16px; }
 @media (min-width: 1500px) {
-  .timer-row.with-mind { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+  .timer-row.with-mind { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; align-items: stretch; }
   .timer-row.with-mind .mind { margin-top: 0; display: flex; flex-direction: column; }
-  .timer-row.with-mind .mind { align-self: start; }
+  .timer-row.with-mind .mind { contain: size; } /* the timer sets the row height; the notes list scrolls inside */
+  .timer-row.with-mind .mind-list { flex: 1 1 0; min-height: 0; max-height: none; }
 }
 .mind h2 { font-size: 16px; margin-bottom: 8px; }
 .mind-tags { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
@@ -1392,3 +1393,9 @@ html:has(body.focus-lock), body.focus-lock, body.focus-lock #main { overflow: hi
 .lt-row { min-height: 61px; box-sizing: border-box; }
 .lt-x { background: #eaf1fe; color: var(--blue, #2563eb); border-radius: 99px; padding: 1px 8px; font-size: 13px; margin-left: 4px; }
 .lt-from { display: block; color: var(--muted, #64748b); font-size: 12px; font-weight: 600; margin-top: 1px; }
+/* v121: notes of this session inside the mind card */
+.mind-lh { margin-top: 12px; font-size: 11.5px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: #64748b; }
+.mind-list { margin-top: 6px; max-height: 170px; overflow-y: auto; border-top: 1px solid var(--line, #dbe5f5); padding-top: 6px; }
+.mind-n { padding: 6px 0; border-bottom: 1px solid #eef2f8; font-size: 14px; }
+.mind-n small { display: block; color: #64748b; font-size: 11.5px; font-weight: 600; margin-bottom: 2px; }
+.mind-empty { color: #94a3b8; font-size: 13px; padding: 10px 0; text-align: center; }
