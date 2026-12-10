@@ -1317,7 +1317,7 @@ html:has(body.focus-lock), body.focus-lock, body.focus-lock #main { overflow: hi
 
 /* v109: block sheet, compact steppers + a scrolling notes panel */
 .modal.bs { max-width: 460px; }
-.bs-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border: 1px solid var(--line, #dbe5f5); border-radius: 12px; margin-top: 8px; }
+.bsh-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border: 1px solid var(--line, #dbe5f5); border-radius: 12px; margin-top: 8px; }
 .bs-l { font-size: 12px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: #64748b; }
 .bs-st { display: flex; align-items: center; gap: 5px; }
 .bs-st b { min-width: 54px; text-align: center; font-size: 15px; }
@@ -1386,3 +1386,4 @@ html:has(body.focus-lock), body.focus-lock, body.focus-lock #main { overflow: hi
 .pill.ten.done { background: #e8f7ee; color: #15803d; }
 .note.ten-note { text-align: center; }
 .btn.sm.ten, .btn.ten { border-color: #93c5fd; color: #1d4ed8; background: #f3f8ff; }
+.ch-loot{margin-top:6px}
