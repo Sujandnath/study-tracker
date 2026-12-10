@@ -2458,8 +2458,10 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 115, APP_DATE = '10 Dec 2026';
+  const APP_VERSION = 117, APP_DATE = '10 Dec 2026';
   const CHANGELOG = [
+    [117, '10 Dec', 'Chain prizes now follow a price curve instead of tiers: cheaper rewards are likelier, dearer ones rarer, worked out fresh from your live shop prices each time, so changed prices and new or deleted rewards adapt on their own. Rewards of 1,999+ stay rare: their total chance is 0.5% / 1% / 2% at Round 4 / 6 / 8 (changeable in points settings). The toast shows a rarity and the real chance. Also fixed the Rest day: one won from boss loot said "under 0 points" and made nothing free; it now uses the shop price of the Rest day.'],
+    [116, '10 Dec', 'Chain milestones and records. Finishing Round 4, 6 and 8 of a chain pays a bonus (20 / 40 / 80 points) and drops a free prize picked from your own Rewards shop (it shows in your reward history as "(chain prize)"). Cheap rewards come up most; a reward worth 1999 points or more is very rare (the chance goes up a little at each milestone but stays at a few in a thousand). Beating your longest chain ever pays +25 and shows a New record message; on a record day a trophy appears next to "best" in the chain card header. All amounts are in the points settings. Counts from now on, not past rounds.'],
     [115, '10 Dec', 'Just 10 minutes on timetable blocks too: a ⚡ button next to Start on "Now in your timetable", in the timetable list and in the block sheet. The minutes fill that block as usual, with the same 10 minute bell and bonus. Stopping before 10 minutes saves the time to the block and skips the "is this topic complete?" question.'],
     [114, '10 Dec', 'New "Just 10 minutes" button on the start card (study topics). It starts a normal stopwatch with no pressure: stop any time and nothing is lost (no focus rating asked if you stop before 10 minutes). Reaching 10 minutes plays a soft bell (own switch in Sounds), shows "10 min done" and pays a small bonus (5 points, up to 3 times a day; both in the points settings). After that it is just a normal study session, so the round, chain and everything else work as usual.'],
     [113, '10 Dec', 'When the "What\'s on your mind?" card is hidden on a wide screen it now stays as a slim vertical tab on the right of the timer (as tall as the timer) instead of a bar underneath. Tap it to bring the card back. Narrower screens and phones keep the slim bar under the timer.'],
@@ -3916,11 +3918,11 @@
   const clock12 = (m) => { m = ((m % 1440) + 1440) % 1440; const h = Math.floor(m / 60), mm = m % 60; return `${h % 12 || 12}${mm ? ':' + String(mm).padStart(2, '0') : ''} ${h < 12 ? 'am' : 'pm'}`; };
   const bedEarly = (s, v) => { if (skind(s) !== 'sleep' || s.seconds < v.bedMinH * 3600) return false; const t = new Date(s.start), tod = t.getHours() * 60 + t.getMinutes(); return tod >= 1080 || tod < v.bedBy; };
   const PAUSE_FEE_FROM = Date.UTC(2026, 10, 26, 23, 0); // 04:30 IST on 27 Nov 2026: pauses before the fee existed stay free
-  const PT_DEFAULTS = { tenMin: 5, tenMax: 3, bedBonus: 15, bedBy: 30, bedMinH: 5, pauseFee: 5, study30: 10, workout30: 10, workoutMax: 3, moveMin: 20, move: 40, missMove: 10, activeBrk: 5, activeMax: 3, fuel: 5, goal: 50, stretchMin: 540, stretch: 100, plan: 15, loanFee: 25, loanMax: 1500, loanShare: 50, planWindow: 60, earlyFloor: 50, blockH: 30, blockM: 20, blockL: 10, roundBase: 10, roundStep: 5, roundCap: 40, restorePct: 100, restoreMax: 0, restoreStep: 0, routineCap: 10, subjDay: 30, subjMin: 20, missSubject: 5, checkin: 5, journal: 5, sleep: 5, streak3: 20, streak7: 50, streak30: 150, allSubjects: 50, missGoal: 20, missBlock: 10, cap: 30, meditate30: 10, meditateMax: 2, earlyStart: 15, earlyWin: 60, wakeSteady: 10, wakeWin: 30, revise: 10, weak: 15, weakMin: 30, noMiss: 25, boss: 300, weekGoalH: 20, perfectWeek: 100, improve: 30, comeback: 20, comebackMin: 60, streak14: 30, mile50: 50, mile100: 100, mile250: 250, weekReview: 15, mock: 30, mockBeat: 15, discPct: 30 };
+  const PT_DEFAULTS = { msR4: 20, msR6: 40, msR8: 80, bigR4: 0.5, bigR6: 1, bigR8: 2, recBonus: 25, tenMin: 5, tenMax: 3, bedBonus: 15, bedBy: 30, bedMinH: 5, pauseFee: 5, study30: 10, workout30: 10, workoutMax: 3, moveMin: 20, move: 40, missMove: 10, activeBrk: 5, activeMax: 3, fuel: 5, goal: 50, stretchMin: 540, stretch: 100, plan: 15, loanFee: 25, loanMax: 1500, loanShare: 50, planWindow: 60, earlyFloor: 50, blockH: 30, blockM: 20, blockL: 10, roundBase: 10, roundStep: 5, roundCap: 40, restorePct: 100, restoreMax: 0, restoreStep: 0, routineCap: 10, subjDay: 30, subjMin: 20, missSubject: 5, checkin: 5, journal: 5, sleep: 5, streak3: 20, streak7: 50, streak30: 150, allSubjects: 50, missGoal: 20, missBlock: 10, cap: 30, meditate30: 10, meditateMax: 2, earlyStart: 15, earlyWin: 60, wakeSteady: 10, wakeWin: 30, revise: 10, weak: 15, weakMin: 30, noMiss: 25, boss: 300, weekGoalH: 20, perfectWeek: 100, improve: 30, comeback: 20, comebackMin: 60, streak14: 30, mile50: 50, mile100: 100, mile250: 250, weekReview: 15, mock: 30, mockBeat: 15, discPct: 30 };
   const PT_LABELS = [
     ['study30', 'Study, per 30 minutes (paid per minute)'], ['workout30', 'Workout, per 30 minutes (paid per minute)'], ['workoutMax', 'Workout: most 30-minute blocks counted per day'], ['moveMin', 'Move goal: minutes of workout in a day'], ['move', 'Move goal reached (workout)'], ['missMove', 'Move goal missed, no workout: penalty (not on rest days)'], ['activeBrk', 'Active break (8+ minutes of workout in a focus-round break): reward'], ['activeMax', 'Active break (workout): most counted per day'], ['fuel', 'Fuel bonus: percent extra on study-minute points on workout days (Move goal reached)'], ['meditate30', 'Meditation, per 30 minutes (paid per minute)'], ['meditateMax', 'Meditation: most 30-minute blocks counted per day'], ['goal', 'Daily goal reached'], ['stretchMin', 'Stretch goal (minutes of study)'], ['stretch', 'Stretch goal reached (bonus on top)'], ['plan', 'Planned the day early'], ['planWindow', 'Plan within this many minutes of waking'], ['earlyFloor', 'Finish a block early: minimum % of the planned time'], ['loanFee', 'Loan fee (%, charged up front)'], ['loanMax', 'Loan: maximum amount'], ['loanShare', 'Loan auto-repay share of daily earnings (%)'],
     ['blockM', 'Study block done: reward per hour of block length (30 min pays half, max 3 hours)'], ['routineCap', 'Routine logging (meals, shower…): maximum points per day'], ['roundBase', 'Focus round 2 reward (1h of study, then a break and back in 15 min)'], ['roundStep', 'Focus rounds: extra for each round after'], ['roundCap', 'Focus rounds: maximum reward'], ['subjDay', 'Every subject studied today: reward'], ['subjMin', 'Minutes of study per subject to count today'], ['missSubject', 'Subject skipped today: penalty each'],
-    ['tenMin', 'Just 10 minutes: bonus for reaching 10 minutes (0 = off)'], ['tenMax', 'Just 10 minutes: most bonuses per day'], ['checkin', 'Evening check-in'], ['journal', 'Journal entry'], ['sleep', 'Sleep logged'], ['bedBonus', 'Early bedtime bonus (a sleep entry that starts before the cutoff; 0 = off)'], ['bedBy', 'Early bedtime cutoff, in minutes after midnight (30 = 12:30 am)'], ['bedMinH', 'Early bedtime: least hours of sleep that count'],
+    ['msR4', 'Chain milestone: Round 4 bonus (and a prize)'], ['msR6', 'Chain milestone: Round 6 bonus (and a better prize)'], ['msR8', 'Chain milestone: Round 8 bonus (and the best prize)'], ['bigR4', 'Chain prize at Round 4: total chance (%) of a 1,999+ point reward'], ['bigR6', 'Chain prize at Round 6: total chance (%) of a 1,999+ point reward'], ['bigR8', 'Chain prize at Round 8: total chance (%) of a 1,999+ point reward'], ['recBonus', 'New personal-best chain bonus'], ['tenMin', 'Just 10 minutes: bonus for reaching 10 minutes (0 = off)'], ['tenMax', 'Just 10 minutes: most bonuses per day'], ['checkin', 'Evening check-in'], ['journal', 'Journal entry'], ['sleep', 'Sleep logged'], ['bedBonus', 'Early bedtime bonus (a sleep entry that starts before the cutoff; 0 = off)'], ['bedBy', 'Early bedtime cutoff, in minutes after midnight (30 = 12:30 am)'], ['bedMinH', 'Early bedtime: least hours of sleep that count'],
     ['streak3', '3-day streak'], ['streak7', '7-day streak'], ['streak30', '30-day streak'], ['allSubjects', 'Every subject studied in a week'],
     ['missGoal', 'Missed goal: maximum penalty'], ['missBlock', 'Missed study block'], ['cap', 'Daily penalty cap'], ['restoreMax', 'Chain restores allowed per day (0 = no limit)'], ['restoreStep', 'Chain restore: price increase for each extra restore the same day, in % (0 = same price every time)'], ['restorePct', 'Chain restore price: % of the next round\'s reward (100 = the same, 50 = half, 0 = free)'], ['pauseFee', 'Pause fee: points per paused minute (study timer, from the 1st full minute; 0 = off)'],
     ['earlyStart', 'Early start: first study within the window after waking'], ['earlyWin', 'Early start window (minutes after waking)'],
@@ -4357,7 +4359,11 @@
         if (subs.every((s) => covered.has(s.id))) add('Every subject studied this week', v.allSubjects, 'earn');
       }
       if (v.routineCap > 0) { let room = v.routineCap; routineInfo(list, isToday ? tm : null).forEach((r) => { const p = Math.min(room, r.n * r.c.earn.pts); if (p > 0) { add(`Routine: ${r.c.name}${r.n > 1 ? ' ×' + r.n : ''}`, p, 'earn'); room -= p; } }); }
-      if (v.roundBase > 0) roundsOfDay(d, list, isToday ? tm : null).events.forEach((e) => add(`Focus round ${e.k}${e.last ? ' (last round)' : ' done'}`, e.pts, 'earn'));
+      if (v.roundBase > 0) roundsOfDay(d, list, isToday ? tm : null).events.forEach((e) => {
+        add(`Focus round ${e.k}${e.last ? ' (last round)' : ' done'}`, e.pts, 'earn');
+        if (MS_ROUNDS.includes(e.k) && !e.last && e.t >= (data.settings.chainPrizeSince || Infinity) && v['msR' + e.k] > 0) add(`Chain milestone: Round ${e.k}`, v['msR' + e.k], 'earn');
+      });
+      (data.settings.chainRecs || []).filter((x) => x.d === d && v.recBonus > 0).forEach((x) => add(`New chain record: Round ${x.k}`, v.recBonus, 'earn'));
       let subMiss = [];
       if (subs.length >= 2 && d >= (cfg.subjFrom || start) && (v.subjDay > 0 || v.missSubject > 0)) {
         const ss = new Map(subs.map((x) => [x.id, 0]));
@@ -4414,6 +4420,8 @@
   const LIMITS = { none: 'No limit', twice: 'Twice a day', day: 'Once a day', week: 'Once a week', month: 'Once a month' };
   const redsOf = (r) => live(data.redemptions).filter((x) => x.rewardId === r.id && !x.free);
   const restBought = (d) => redLive().find((x) => x.special === 'rest' && x.date === d);
+  // a rest day won from boss loot cost nothing, so its "free under" limit is the shop price of the Rest day reward
+  const restLimit = (rd) => rd && rd.cost > 0 ? rd.cost : ((live(data.rewards).find((r) => r.special === 'rest') || {}).cost || 1000);
   function rewardPrice(r) {
     const today = todayStr(), recent = redsOf(r).filter((x) => x.date >= addDays(today, -6)).length;
     let p = r.cost * Math.pow(1 + (r.rise || 0) / 100, recent);
@@ -4432,7 +4440,7 @@
     if (r.special === 'rest' && isRest(today)) return { price, ok: false, why: 'Today is already a rest day' };
     { // a bought rest day makes every normal reward cheaper than it free (once each per day)
       const rd = restBought(today);
-      if (rd && !r.special && price < rd.cost) {
+      if (rd && !r.special && price < restLimit(rd)) {
         if (redLive().some((x) => x.rewardId === r.id && x.free && x.date === today)) return { price: 0, base: price, free: true, ok: false, why: 'Already enjoyed free today' };
         return { price: 0, base: price, free: true, ok: true, why: '' };
       }
@@ -4790,7 +4798,7 @@
     const nReady = all.filter((x) => x.st.ok).length;
     const tray = bossTray(bossCtx());
     const trayHtml = tray.length ? `<div class="card shop-loot"><h2>⚔️ Boss loot <small>from the bosses you beat</small></h2>${tray.map((t) => `<div class="sh-row"><span class="sh-ic" style="background:${rwTint(t.icon)}">${t.icon}</span><span class="sh-nm">${esc(t.name)} <span class="bs-rar ${t.rarity}">${t.rarity}</span></span><span class="bs-mini" title="${esc(t.look.name)}" style="background:${bossArt(t.look.idx, t.level).bg}">${bossArt(t.look.idx, t.level).svg}</span><span class="note bs-from">${esc(t.look.name)}</span><button class="btn sm primary" data-action="loot-use" data-ws="${t.ws}">Use now</button></div>`).join('')}</div>` : '';
-    const tokenNotes = (() => { const n = []; const rdb = restBought(today); if (rdb) n.push(`Rest day: every reward under ${rdb.cost} points is free today (once each)`);
+    const tokenNotes = (() => { const n = []; const rdb = restBought(today); if (rdb) n.push(`Rest day: every reward under ${restLimit(rdb)} points is free today (once each)`);
       redLive().filter((r) => r.special === 'shield' && (r.for || r.date) >= today).forEach((r) => n.push(`Streak shield active for ${(r.for || r.date) === today ? 'today' : fmtShort(r.for || r.date)}`));
       if (discToken(today)) n.push(`Goal discount ready: ${v.discPct}% off your next goal-gated reward today`);
       if (waiverToken()) n.push('Loan fee waiver ready: your next loan has no fee');
@@ -4908,7 +4916,7 @@
         <div class="field"><label>Fallback planning time when no sleep is logged</label><input type="time" data-change="pt-planby" value="${esc(cfg.planBy || '08:00')}" ${dis}></div>
         <div class="field"><label class="chk"><input type="checkbox" data-change="pt-pen" ${cfg.penalties ? 'checked' : ''} ${dis}> Deduct points for missed goals and blocks</label></div>
         <div class="field"><input type="search" id="pt-q" data-bind="pt-q" placeholder="Search points settings (for example: workout, block, penalty)" value="${esc(ui.rw.q || '')}" autocomplete="off"></div>
-        <div class="pt-grid">${PT_LABELS.filter(([k, l]) => { const q = (ui.rw.q || '').trim().toLowerCase(); return !q || (l + ' ' + k).toLowerCase().includes(q); }).map(([k, l]) => `<label class="pt-set" data-k="${k}"><span>${l}</span><input type="number" min="0" step="1" data-change="pt-val" data-key="${k}" value="${v[k]}" ${dis}></label>`).join('')}</div>
+        <div class="pt-grid">${PT_LABELS.filter(([k, l]) => { const q = (ui.rw.q || '').trim().toLowerCase(); return !q || (l + ' ' + k).toLowerCase().includes(q); }).map(([k, l]) => `<label class="pt-set" data-k="${k}"><span>${l}</span><input type="number" min="0" step="${/^bigR/.test(k) ? 0.1 : 1}" data-change="pt-val" data-key="${k}" value="${v[k]}" ${dis}></label>`).join('')}</div>
         <p class="note" id="pt-none" ${PT_LABELS.some(([k, l]) => { const q = (ui.rw.q || '').trim().toLowerCase(); return !q || (l + ' ' + k).toLowerCase().includes(q); }) ? 'hidden' : ''}>No setting matches that search.</p>
         <div class="row" style="margin-top:12px"><button class="btn" data-action="pt-reset" ${dis}>Reset to defaults</button></div>
         <p class="note" style="margin-top:12px">Changing a value recalculates your whole history. Rest days (including ones you buy), skipped blocks, sleep and untracked gaps never cost points, and your score never goes below zero.</p>
@@ -4940,6 +4948,53 @@
   //  earns a reward from round 2 on, growing with each round. Counted per day.
   // =====================================================================
   const ROUND_SEC = 3600, ROUND_BRK = 480, ROUND_RET = 900, ROUND_EM = 1800, ROUND_EM_MAX = 2100, ROUND_WORK_FREE = 3600; // emergency break: 30 min, plus 5 minutes' grace
+  // v116: chain milestones (Rounds 4, 6, 8) pay a bonus and drop a free prize from your own Rewards shop; beating your best chain pays a small bonus.
+  const MS_ROUNDS = [4, 6, 8];
+  const MS_BIG = 1999; // a prize worth this much or more is rare
+  // v117: a smooth price curve instead of tiers. Cheaper rewards are likelier; the 1,999+ group is pinned to a small total chance you can set.
+  function msOdds(k) {
+    const pool = live(data.rewards).filter((r) => !r.special && r.cost > 0 && r.name);
+    if (!pool.length) return [];
+    const exp = k >= 8 ? 1.4 : k >= 6 ? 1.8 : 2.2; // a higher milestone flattens the curve, so mid-priced rewards gain
+    const raw = pool.map((r) => ({ r, w: 1 / Math.pow(r.cost + 250, exp) }));
+    const big = raw.filter((x) => x.r.cost >= MS_BIG), rest = raw.filter((x) => x.r.cost < MS_BIG);
+    if (!rest.length) return [];
+    const bigShare = big.length ? Math.max(0, Math.min(100, ptv()['bigR' + k] ?? 1)) / 100 : 0;
+    const sum = (a) => a.reduce((n, x) => n + x.w, 0), sb = sum(big), sr = sum(rest);
+    return raw.map((x) => ({ r: x.r, p: x.r.cost >= MS_BIG ? bigShare * x.w / sb : (1 - bigShare) * x.w / sr }));
+  }
+  const msRarity = (p) => p > 0.10 ? 'Common' : p > 0.03 ? 'Uncommon' : p > 0.01 ? 'Rare' : 'Epic';
+  function msPickPrize(k) {
+    const odds = msOdds(k);
+    if (!odds.length) return null;
+    let x = Math.random();
+    for (const o of odds) { x -= o.p; if (x <= 0) return { ...o.r, odds: o.p, rarity: msRarity(o.p) }; }
+    const o = odds[odds.length - 1]; return { ...o.r, odds: o.p, rarity: msRarity(o.p) };
+  }
+  function chainClaims(rn) { // runs every second while studying: pays out new milestones once, and notices a new record
+    const since = data.settings.chainPrizeSince;
+    if (!since) { data.settings.chainPrizeSince = Date.now(); touch(data.settings); persist(); return; }
+    let changed = false;
+    rn.events.forEach((e, i) => {
+      if (!MS_ROUNDS.includes(e.k) || e.last || !(e.t >= since)) return;
+      const key = `${todayStr()}:${e.k}:${rn.events.slice(0, i).filter((x) => x.k === e.k).length}`; // the date, the round and which time today it was reached
+      if (live(data.redemptions).some((x) => x.prizeKey === key)) return;
+      const pr = msPickPrize(e.k), bonus = ptv()['msR' + e.k] || 0;
+      data.redemptions.push(touch({ id: uid(), rewardId: '', name: pr ? `${pr.name} (chain prize)` : `Round ${e.k} milestone`, cost: 0, date: todayStr(), prizeKey: key, chainPrize: e.k, ...(pr ? {} : { noPrize: true }) }));
+      changed = true;
+      if (soundOn('roundDone')) ting();
+      toast(`🏆 Round ${e.k} milestone!${bonus ? ` +${bonus} points` : ''}${pr ? ` and a free prize: ${pr.name} (${pr.rarity} · ${pr.odds >= 0.1 ? Math.round(pr.odds * 100) : (pr.odds * 100).toFixed(1)}% chance)` : ''}`);
+    });
+    const cur = rn.maxK;
+    if (data.settings.chainBest === undefined) { data.settings.chainBest = Math.max(cur, chainStats().best); touch(data.settings); changed = true; }
+    else if (cur > data.settings.chainBest) {
+      const was = data.settings.chainBest; data.settings.chainBest = cur;
+      const td = todayStr(), recs = (data.settings.chainRecs || []).filter((x) => x.d !== td), had = (data.settings.chainRecs || []).some((x) => x.d === td);
+      data.settings.chainRecs = [...recs, { d: td, k: cur, t: Date.now() }]; touch(data.settings); changed = true; // one record bonus per day, however far the record is pushed
+      toast(`🏆 New chain record: Round ${cur} (your best was ${was})${!had && ptv().recBonus ? ` · +${ptv().recBonus} points` : ''}`);
+    }
+    if (changed) persist(true);
+  }
   const roundPts = (k) => { const v = ptv(); return k >= 2 && v.roundBase > 0 ? Math.min(v.roundCap, v.roundBase + v.roundStep * (k - 2)) : 0; };
   // emergency breaks: 3 per chain, each 30 min (35 with grace). 'Gap' = door to door, so a few unlogged minutes around the break are forgiven.
   const emLabel = () => { const n = roundNow().emN; return `Emergency break (${emLen(n) / 60} min, ${ROUND_EM_N - n} left)`; };
@@ -5224,7 +5279,7 @@
     const earned = r.events.reduce((n, e) => n + e.pts, 0);
     const rowsOk = r.log.length;
     if (r.bankOn) return `<div class="ch-card chb">
-      <div class="ch-h" data-action="chain-fold" role="button" tabindex="0"><span>Focus chain</span><small>${earned ? `+${earned} today · ` : ''}best ${st.best} · week ${st.bestWk} · ${st.avg.toFixed(1)}/day ${open ? '▾' : '▸'}</small></div>
+      <div class="ch-h" data-action="chain-fold" role="button" tabindex="0"><span>Focus chain</span><small>${earned ? `+${earned} today · ` : ''}${r.maxK >= st.best && st.best >= 3 ? '🏆 ' : ''}best ${st.best} · week ${st.bestWk} · ${st.avg.toFixed(1)}/day ${open ? '▾' : '▸'}</small></div>
       ${open ? `<div id="ch-live">${chainLiveHtml()}</div>
       ${(t && (t.roundBreak || t.emergency)) || (!t && r.k >= 2 && r.lastEn && Date.now() < r.lastEn + r.allow * 1000) ? '' : `<div class="note chb-sub">${sub}</div>`}
       ${box}${btns.length ? `<div class="ch-acts">${btns.join('')}</div>` : ''}
@@ -5411,6 +5466,7 @@
     if (isStudyTimer(t) && t.startedAt) {
       const rn = roundNow();
       if (rn.bankOn) { // v84: no stop at the hour. The round pays at once and the break is banked
+        chainClaims(rn);
         if (r.seenN === undefined || r.seenN > rn.doneN) r.seenN = rn.doneN;
         if (rn.doneN > r.seenN) { const k0 = rn.k - 1, p = roundPts(k0); r.seenN = rn.doneN; if (soundOn('roundDone')) ting(); toast(`Round ${k0} done${p ? ` · +${p}` : ''} · ${BANK_PER / 60} min break banked`); }
         return;
@@ -6323,6 +6379,6 @@
     bkInit();
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
     // expose a small hook for automated tests
-    window.__st = { restorePrice, restoresToday, restoreFull, famOf, bossRoster: BOSS_ROSTER, bossArt, bossPick, bossRoll, bossCtx, bossInfo, startTimer, rndText, roundNow, APP_VERSION, get data() { return data; }, get hist() { return hist; }, persist, ui, render, computePoints, rewardState, rewardPrice, levelOf, subjectGroups, actualRaw, donutSlices, weekReview, parseQuickEntry, streak, dayStats, isRest, ting, weekStats, mergeData, todayStr, resolvePlan, blockActual, blockTimes, blockStatus, parseQuickLines, activePlanDate, ttDate, anchorMs };
+    window.__st = { msPickPrize, msOdds, restorePrice, restoresToday, restoreFull, famOf, bossRoster: BOSS_ROSTER, bossArt, bossPick, bossRoll, bossCtx, bossInfo, startTimer, rndText, roundNow, APP_VERSION, get data() { return data; }, get hist() { return hist; }, persist, ui, render, computePoints, rewardState, rewardPrice, levelOf, subjectGroups, actualRaw, donutSlices, weekReview, parseQuickEntry, streak, dayStats, isRest, ting, weekStats, mergeData, todayStr, resolvePlan, blockActual, blockTimes, blockStatus, parseQuickLines, activePlanDate, ttDate, anchorMs };
   })();
 })();
