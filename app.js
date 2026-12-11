@@ -756,16 +756,48 @@
   }
   // v123: tells the optional "Study Tracker Focus" browser extension whether a study timer is running (it blocks distracting sites only then)
   let focusPub = { on: null, at: 0, topic: '' };
+  // v128: YouTube blocker. settings.yt = { on, until }: blocking is on when the switch is on and no paid unlock is running. The extension also lets YouTube through while a study timer runs.
+  const ytRaw = () => { const y = (data && data.settings && data.settings.yt) || {}; return { on: !!y.on, until: +y.until || 0 }; };
+  const ytInfo = () => { const y = ytRaw(), left = y.until - Date.now(); return { on: y.on, unlocked: y.on && left > 0, left: Math.max(0, left), until: y.until }; };
+  const ytPub = () => { const y = ytRaw(); return { on: y.on, until: y.until }; };
+  const ytKey = () => { const y = ytRaw(); return y.on + ':' + (y.until > Date.now() ? y.until : 0); };
+  const mmss = (ms) => { const t = Math.ceil(ms / 1000), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), x = t % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
+  function ytPillHtml() {
+    const y = ytInfo(), v = ptv(), study = !!(data.timer && isStudyTimer(data.timer));
+    const sub = !y.on ? 'Off. Turn on to block YouTube' : y.unlocked ? `Unlocked · <b>${mmss(y.left)}</b> left` : study ? 'Open while you study' : `Blocked · unlock ${v.ytPrice} pts · ${v.ytMin} min`;
+    return `<div class="yt-pill ${y.unlocked ? 'open' : ''}" id="yt-pill" data-k="${y.on}:${y.unlocked}:${study}"><span class="yt-play"></span><span class="yt-txt"><b>YouTube blocker</b><small id="yt-sub">${sub}</small></span><button class="yt-sw ${y.on && !y.unlocked ? 'on' : ''}" data-action="yt-toggle" role="switch" aria-checked="${y.on && !y.unlocked}" aria-label="YouTube blocker"></button></div>`;
+  }
+  function ytTick() {
+    const el = $('#yt-pill'); if (!el) return;
+    const y = ytInfo(), study = !!(data.timer && isStudyTimer(data.timer));
+    if (el.dataset.k !== `${y.on}:${y.unlocked}:${study}`) { el.outerHTML = ytPillHtml(); return; }
+    if (y.unlocked) { const sb = $('#yt-sub'); if (sb) sb.innerHTML = `Unlocked · <b>${mmss(y.left)}</b> left`; }
+  }
+  function ytToggle() {
+    const y = ytInfo(), v = ptv(); data.settings.yt = data.settings.yt || { on: false, until: 0 };
+    const done = (msg) => { touch(data.settings); persist(true); render(); if (msg) toast(msg); };
+    if (!y.on) { data.settings.yt.on = true; data.settings.yt.until = 0; done('YouTube is blocked'); return; }
+    if (y.unlocked) { data.settings.yt.until = 0; done('YouTube blocked again'); return; }
+    const pts = computePoints(), A = pts.A;
+    const pay = () => {
+      if (computePoints().A < v.ytPrice) { toast(`You need ${v.ytPrice} points (you have ${computePoints().A})`); return; }
+      if (v.ytPrice > 0) { data.redemptions.push(touch({ id: uid(), rewardId: 'yt', name: `YouTube unlock (${v.ytMin} min)`, cost: v.ytPrice, date: todayStr(), ytUnlock: true })); ptLog(`YouTube unlocked for ${v.ytMin} min (${v.ytPrice} points)`); }
+      data.settings.yt.until = Date.now() + v.ytMin * 60000; done(`YouTube unlocked for ${v.ytMin} min`);
+    };
+    choiceModal('Unlock YouTube?', `<p style="line-height:1.55">YouTube stays open for <b>${v.ytMin} minutes</b>, then blocks itself again. It costs <b>${v.ytPrice} points</b> (you have ${A}).${A < v.ytPrice ? ' You do not have enough yet.' : ''}</p>`,
+      [{ label: 'Keep it blocked' }].concat(A >= v.ytPrice ? [{ label: `Pay ${v.ytPrice} pts`, cls: 'primary', fn: pay }] : []));
+  }
   function focusPublish() {
     const t = data && data.timer, on = !!(t && isStudyTimer(t) && !t.pausedAt && !t.roundBreak && !t.emergency), now = Date.now(), topic = on ? (t.topic || '') : '';
-    if (on === focusPub.on && topic === focusPub.topic && now - focusPub.at < 4000) return;
-    focusPub = { on, at: now, topic };
+    const yk = ytKey();
+    if (on === focusPub.on && topic === focusPub.topic && yk === focusPub.yk && now - focusPub.at < 4000) return;
+    focusPub = { on, at: now, topic, yk };
     let chain = null; // v124: the extension's block page shows where your chain is
     if (on) { try { const r = roundNow(), n = nextLootInfo(r); chain = { round: r.k, lootRound: n.k, lootMin: n.mins }; } catch (e) { /* no chain info */ } }
-    try { localStorage.setItem('studytracker-focus', JSON.stringify({ on, at: now, topic, chain })); } catch (e) { /* private mode */ }
+    try { localStorage.setItem('studytracker-focus', JSON.stringify({ on, at: now, topic, chain, yt: ytPub() })); } catch (e) { /* private mode */ }
   }
   function tick() {
-    focusPublish();
+    focusPublish(); ytTick();
     const t = data && data.timer;
     const mini = $('#mini');
     const nowMs = Date.now();
@@ -1880,7 +1912,7 @@
     return `
       <div id="startcard" class="startcard ${f.mode === 'countdown' ? 'cd' : ''}">
         <div class="st-glow"></div>
-        <h2 id="st-title">${h}</h2><div class="note" id="st-sub">${sub}</div>
+        ${ytPillHtml()}<h2 id="st-title">${h}</h2><div class="note" id="st-sub">${sub}</div>
         <div class="st-bar"><span class="st-s">${stIcon('search', 22)}</span>
           <input type="text" id="f-topic" list="topic-list" data-bind="f-topic" data-change="f-topic-change" autocomplete="off" placeholder="${stPlaceholder(fk)}" value="${esc(f.topic)}">
           <kbd>↵ Start</kbd></div>
@@ -2510,8 +2542,9 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 127, APP_DATE = '11 Dec 2026';
+  const APP_VERSION = 128, APP_DATE = '11 Dec 2026';
   const CHANGELOG = [
+    [128, '11 Dec', 'YouTube blocker on the start card (needs the new Study Tracker Focus extension, v1.3). While the switch is on, YouTube is blocked at any time. Pay points to unlock it for a set time, then it blocks itself again. It stays open while a study timer runs. Price and minutes are in Points settings.'],
     [127, '11 Dec', 'Early start fixed: it only counts after a sleep of 4+ hours is logged, and only study that starts within the window after you wake (study before the sleep no longer counts).'],
     [126, '11 Dec', 'Break tally fixes after a round of stress testing: breaks logged at the same time (an emergency break and a meal that overlap, or the same meal logged twice) are now counted once instead of twice, and a break that runs past its limit now counts as ordinary time away (with the usual 5 minute grace) instead of making the chain worse than no break at all.'],
     [125, '11 Dec', 'Breaks no longer cancel each other out. Every break you log between two study sessions is now added up in one tally: an emergency break, a meal, a shower, meditation or a workout are each free up to their own limit, and different kinds add together (for example an emergency break and then a meal keep the chain). The first 5 minutes of any time that was not logged are forgiven, and only what is left comes out of your break bank. The chain card says "Chain safe until HH:MM" while you are away, and the "back by" time counts the logged breaks.'],
@@ -2664,6 +2697,7 @@
         ...(v.bedBonus > 0 ? [`<b>Early bedtime:</b> a sleep entry that starts between 6 pm and <b>${clock12(v.bedBy)}</b> and lasts at least <b>${v.bedMinH} hours</b> earns another <b>+${v.bedBonus}</b>, once a day. A later bedtime earns nothing extra, and there is no penalty for it.`] : [])])}
       ${sec('Pauses', [
         `Your pause budget is <b>${st.pauseBudget || 0} minutes per hour</b> of session (0 means off), and you get a reminder when a single pause lasts <b>${st.longPause || 0} minutes</b>.`,
+        ...(v.ytPrice >= 0 ? [`<b>YouTube blocker:</b> with the switch on and the extension installed, YouTube is blocked at any time. Pay <b>${v.ytPrice} points</b> to unlock it for <b>${v.ytMin} minutes</b>; it then blocks itself again. It is always open while a study timer runs.`] : []),
         ...(v.pauseFee > 0 ? [`<b>Pause fee:</b> pausing a study timer costs <b>${v.pauseFee} points for every full minute</b> you stay paused. Under a minute is free, and so is any pause you start during <b>Round 1</b> of a chain (no round reward yet, and no break to take). The fee comes out of what you have earned that day and never takes the day below 0, not on a rest day. Emergency breaks and normal breaks are free, and discarding a timer does not charge a fee.`] : [])])}
       ${sec('Rewards and prices', [
         `Points buy rewards. You can borrow up to <b>${v.loanMax.toLocaleString('en-IN')}</b> points: a <b>${v.loanFee}%</b> fee is added once and the debt never grows after that.`,
@@ -3981,13 +4015,13 @@
   const clock12 = (m) => { m = ((m % 1440) + 1440) % 1440; const h = Math.floor(m / 60), mm = m % 60; return `${h % 12 || 12}${mm ? ':' + String(mm).padStart(2, '0') : ''} ${h < 12 ? 'am' : 'pm'}`; };
   const bedEarly = (s, v) => { if (skind(s) !== 'sleep' || s.seconds < v.bedMinH * 3600) return false; const t = new Date(s.start), tod = t.getHours() * 60 + t.getMinutes(); return tod >= 1080 || tod < v.bedBy; };
   const PAUSE_FEE_FROM = Date.UTC(2026, 10, 26, 23, 0); // 04:30 IST on 27 Nov 2026: pauses before the fee existed stay free
-  const PT_DEFAULTS = { msR4: 0, msR6: 0, msR8: 0, bigR4: 0.5, bigR6: 1, bigR8: 2, recBonus: 25, tenMin: 5, tenMax: 3, bedBonus: 15, bedBy: 30, bedMinH: 5, pauseFee: 5, study30: 10, workout30: 10, workoutMax: 3, moveMin: 20, move: 40, missMove: 10, activeBrk: 5, activeMax: 3, fuel: 5, goal: 50, stretchMin: 540, stretch: 100, plan: 15, loanFee: 25, loanMax: 1500, loanShare: 50, planWindow: 60, earlyFloor: 50, blockH: 30, blockM: 20, blockL: 10, roundBase: 10, roundStep: 5, roundCap: 40, restorePct: 100, restoreMax: 0, restoreStep: 0, routineCap: 10, subjDay: 30, subjMin: 20, missSubject: 5, checkin: 5, journal: 5, sleep: 5, streak3: 20, streak7: 50, streak30: 150, allSubjects: 50, missGoal: 20, missBlock: 10, cap: 30, meditate30: 10, meditateMax: 2, earlyStart: 15, earlyWin: 60, wakeSteady: 10, wakeWin: 30, revise: 10, weak: 15, weakMin: 30, noMiss: 25, boss: 300, weekGoalH: 20, perfectWeek: 100, improve: 30, comeback: 20, comebackMin: 60, streak14: 30, mile50: 50, mile100: 100, mile250: 250, weekReview: 15, mock: 30, mockBeat: 15, discPct: 30 };
+  const PT_DEFAULTS = { msR4: 0, msR6: 0, msR8: 0, bigR4: 0.5, bigR6: 1, bigR8: 2, recBonus: 25, tenMin: 5, tenMax: 3, bedBonus: 15, bedBy: 30, bedMinH: 5, pauseFee: 5, ytPrice: 50, ytMin: 30, study30: 10, workout30: 10, workoutMax: 3, moveMin: 20, move: 40, missMove: 10, activeBrk: 5, activeMax: 3, fuel: 5, goal: 50, stretchMin: 540, stretch: 100, plan: 15, loanFee: 25, loanMax: 1500, loanShare: 50, planWindow: 60, earlyFloor: 50, blockH: 30, blockM: 20, blockL: 10, roundBase: 10, roundStep: 5, roundCap: 40, restorePct: 100, restoreMax: 0, restoreStep: 0, routineCap: 10, subjDay: 30, subjMin: 20, missSubject: 5, checkin: 5, journal: 5, sleep: 5, streak3: 20, streak7: 50, streak30: 150, allSubjects: 50, missGoal: 20, missBlock: 10, cap: 30, meditate30: 10, meditateMax: 2, earlyStart: 15, earlyWin: 60, wakeSteady: 10, wakeWin: 30, revise: 10, weak: 15, weakMin: 30, noMiss: 25, boss: 300, weekGoalH: 20, perfectWeek: 100, improve: 30, comeback: 20, comebackMin: 60, streak14: 30, mile50: 50, mile100: 100, mile250: 250, weekReview: 15, mock: 30, mockBeat: 15, discPct: 30 };
   const PT_LABELS = [
     ['study30', 'Study, per 30 minutes (paid per minute)'], ['workout30', 'Workout, per 30 minutes (paid per minute)'], ['workoutMax', 'Workout: most 30-minute blocks counted per day'], ['moveMin', 'Move goal: minutes of workout in a day'], ['move', 'Move goal reached (workout)'], ['missMove', 'Move goal missed, no workout: penalty (not on rest days)'], ['activeBrk', 'Active break (8+ minutes of workout in a focus-round break): reward'], ['activeMax', 'Active break (workout): most counted per day'], ['fuel', 'Fuel bonus: percent extra on study-minute points on workout days (Move goal reached)'], ['meditate30', 'Meditation, per 30 minutes (paid per minute)'], ['meditateMax', 'Meditation: most 30-minute blocks counted per day'], ['goal', 'Daily goal reached'], ['stretchMin', 'Stretch goal (minutes of study)'], ['stretch', 'Stretch goal reached (bonus on top)'], ['plan', 'Planned the day early'], ['planWindow', 'Plan within this many minutes of waking'], ['earlyFloor', 'Finish a block early: minimum % of the planned time'], ['loanFee', 'Loan fee (%, charged up front)'], ['loanMax', 'Loan: maximum amount'], ['loanShare', 'Loan auto-repay share of daily earnings (%)'],
     ['blockM', 'Study block done: reward per hour of block length (30 min pays half, max 3 hours)'], ['routineCap', 'Routine logging (meals, shower…): maximum points per day'], ['roundBase', 'Focus round 2 reward (1h of study, then a break and back in 15 min)'], ['roundStep', 'Focus rounds: extra for each round after'], ['roundCap', 'Focus rounds: maximum reward'], ['subjDay', 'Every subject studied today: reward'], ['subjMin', 'Minutes of study per subject to count today'], ['missSubject', 'Subject skipped today: penalty each'],
     ['msR4', 'Chain loot, Round 4: bonus points (0 = prize only)'], ['msR6', 'Chain loot, Round 6: bonus points (0 = prize only)'], ['msR8', 'Chain loot, Round 8 and every 2 rounds after (10, 12, 14…): bonus points (0 = prize only)'], ['bigR4', 'Chain prize at Round 4: total chance (%) of a 1,999+ point reward'], ['bigR6', 'Chain prize at Round 6: total chance (%) of a 1,999+ point reward'], ['bigR8', 'Chain prize at Round 8 and after: total chance (%) of a 1,999+ point reward'], ['recBonus', 'New personal-best chain bonus'], ['tenMin', 'Just 10 minutes: bonus for reaching 10 minutes (0 = off)'], ['tenMax', 'Just 10 minutes: most bonuses per day'], ['checkin', 'Evening check-in'], ['journal', 'Journal entry'], ['sleep', 'Sleep logged'], ['bedBonus', 'Early bedtime bonus (a sleep entry that starts before the cutoff; 0 = off)'], ['bedBy', 'Early bedtime cutoff, in minutes after midnight (30 = 12:30 am)'], ['bedMinH', 'Early bedtime: least hours of sleep that count'],
     ['streak3', '3-day streak'], ['streak7', '7-day streak'], ['streak30', '30-day streak'], ['allSubjects', 'Every subject studied in a week'],
-    ['missGoal', 'Missed goal: maximum penalty'], ['missBlock', 'Missed study block'], ['cap', 'Daily penalty cap'], ['restoreMax', 'Chain restores allowed per day (0 = no limit)'], ['restoreStep', 'Chain restore: price increase for each extra restore the same day, in % (0 = same price every time)'], ['restorePct', 'Chain restore price: % of the next round\'s reward (100 = the same, 50 = half, 0 = free)'], ['pauseFee', 'Pause fee: points per paused minute (study timer, from the 1st full minute; 0 = off)'],
+    ['missGoal', 'Missed goal: maximum penalty'], ['missBlock', 'Missed study block'], ['cap', 'Daily penalty cap'], ['restoreMax', 'Chain restores allowed per day (0 = no limit)'], ['restoreStep', 'Chain restore: price increase for each extra restore the same day, in % (0 = same price every time)'], ['restorePct', 'Chain restore price: % of the next round\'s reward (100 = the same, 50 = half, 0 = free)'], ['pauseFee', 'Pause fee: points per paused minute (study timer, from the 1st full minute; 0 = off)'], ['ytPrice', 'YouTube blocker: points to unlock it (0 = free)'], ['ytMin', 'YouTube blocker: minutes it stays unlocked before it blocks itself again'],
     ['earlyStart', 'Early start: first study within the window after waking'], ['earlyWin', 'Early start window (minutes after waking)'],
     ['wakeSteady', 'Steady wake time (within the window of your usual week)'], ['wakeWin', 'Steady wake window (minutes)'],
     ['revise', 'Revision: study a topic last covered 3+ days ago (10+ min)'], 
@@ -5671,6 +5705,7 @@
   }
 
   const actions = {
+    'yt-toggle': () => ytToggle(),
     nav: (el) => { ui.page = el.dataset.page; if (ui.page === 'timetable') { ui.tt.date = null; ui.tt.scrollNow = true; } render(); },
     'modal-bg': (el, e) => { if (e.target === el) closeModal(); },
     'modal-close': () => closeModal(),
