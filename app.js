@@ -2510,8 +2510,11 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 124, APP_DATE = '11 Dec 2026';
+  const APP_VERSION = 127, APP_DATE = '11 Dec 2026';
   const CHANGELOG = [
+    [127, '11 Dec', 'Early start fixed: it only counts after a sleep of 4+ hours is logged, and only study that starts within the window after you wake (study before the sleep no longer counts).'],
+    [126, '11 Dec', 'Break tally fixes after a round of stress testing: breaks logged at the same time (an emergency break and a meal that overlap, or the same meal logged twice) are now counted once instead of twice, and a break that runs past its limit now counts as ordinary time away (with the usual 5 minute grace) instead of making the chain worse than no break at all.'],
+    [125, '11 Dec', 'Breaks no longer cancel each other out. Every break you log between two study sessions is now added up in one tally: an emergency break, a meal, a shower, meditation or a workout are each free up to their own limit, and different kinds add together (for example an emergency break and then a meal keep the chain). The first 5 minutes of any time that was not logged are forgiven, and only what is left comes out of your break bank. The chain card says "Chain safe until HH:MM" while you are away, and the "back by" time counts the logged breaks.'],
     [124, '11 Dec', 'Summary: new Shift view for night shifts (8 am yesterday to 8 am on the chosen day, beside Day / Week / Month) and a switch to hide subjects set as outside the syllabus from the summary. The switch shows only when you have such a subject, and the choice is remembered. The app also passes your chain round and time to the next loot to the Focus extension (v1.2), which shows it on its block page.'],
     [123, '11 Dec', 'The app now tells an optional browser extension (Study Tracker Focus, separate download) when a study timer is running, so it can block distracting websites only during study. Nothing changes in the app itself.'],
     [122, '11 Dec', 'The "This session" notes list now always scrolls inside the "What\'s on your mind?" card, so many notes can never change the card\'s height (it stays exactly as tall as the timer).'],
@@ -2640,6 +2643,7 @@
         `It ends the chain for the day and can be used <b>once a day</b>. Studying again later starts a new chain at Round 1.`])}
       ${sec('Emergency break', [
         `Up to <b>3 times per chain</b> you can take a break for something that cannot wait (a shower, a meal, a call). Name it yourself. Each one is <b>30 minutes</b> with <b>5 minutes of grace</b>.`,
+        `<b>Breaks add up:</b> all the breaks you log between two study sessions are added together (an emergency break, a meal, a shower, a workout), each free up to its own limit (35 minutes, workouts 60). The first 5 minutes of any time you did not log are forgiven; the rest comes out of your bank. So an emergency break followed by a meal keeps the chain, as long as you are back by the "chain safe until" time.`,
         `It does <b>not</b> break the chain. Mid-round your minutes are kept; after a full hour it counts as that round's break.`,
         `You get all three back when the chain resets. Over the limit, the normal rules apply.`,
         `Minutes before and after the emergency break that you did not log are forgiven, up to 50 minutes in total from your last study to the next.`,
@@ -4300,7 +4304,7 @@
         studyBy[s.date] = (studyBy[s.date] || 0) + s.seconds;
         if (s.seconds >= 600) { const k = (s.topic || '').toLowerCase(); if (!topicDates.has(k)) topicDates.set(k, new Set()); topicDates.get(k).add(s.date); }
         if (isMock(s)) { const sc = mockScore(s.topic); if (sc !== null) mocks.push({ date: s.date, start: s.start, sc }); }
-      } else if (skind(s) === 'sleep') { const w = s.start + s.seconds * 1000; if (!wakeBy[s.date] || s.seconds > wakeBy[s.date].sec) wakeBy[s.date] = { ms: w, sec: s.seconds }; }
+      } else if (skind(s) === 'sleep' && s.seconds >= 14400) { const w = s.start + s.seconds * 1000; if (!wakeBy[s.date] || s.seconds > wakeBy[s.date].sec) wakeBy[s.date] = { ms: w, sec: s.seconds }; }
     });
     mocks.sort((x, y) => x.start - y.start);
     const todMin = (ms) => { const t = new Date(ms); return t.getHours() * 60 + t.getMinutes(); };
@@ -4391,7 +4395,7 @@
         const wake = wakeBy[d] ? wakeBy[d].ms : null, studySess = list.filter((s) => skind(s) === 'study');
         if (wake && v.earlyStart > 0) {
           const starts = studySess.map((s) => s.start); if (isToday && tm && skind(tm) === 'study') starts.push(tm.startWall);
-          if (starts.length && Math.min(...starts) <= wake + v.earlyWin * 60000) add('Early start', v.earlyStart, 'earn');
+          if (starts.some((x) => x >= wake && x <= wake + v.earlyWin * 60000)) add('Early start', v.earlyStart, 'earn');
         }
         if (wake && v.wakeSteady > 0) {
           const prior = []; for (let i = 1; i <= 7; i++) if (wakeBy[addDays(d, -i)]) prior.push(todMin(wakeBy[addDays(d, -i)].ms));
@@ -4761,7 +4765,7 @@
       push({ id: 'meditate', name: 'Meditation', pts: Math.round(cap / 60 * v.meditate30 / 30), state: m >= cap ? 'done' : 'open', pct: m / cap * 100, note: `${short(m)} of ${short(cap)} counted · ${more(cap, m)} · counts: meditation, mindfulness, breathing`, dn: `${short(m)} counted` });
     }
     // 5b. early start and deep work
-    { const sl = sess.filter((s) => skind(s) === 'sleep').sort((x, y) => y.seconds - x.seconds)[0];
+    { const sl = sess.filter((s) => skind(s) === 'sleep' && s.seconds >= 14400).sort((x, y) => y.seconds - x.seconds)[0];
       if (v.earlyStart > 0 && sl) {
         const wake = sl.start + sl.seconds * 1000, lim = wake + v.earlyWin * 60000, left = Math.ceil((lim - now) / 60000);
         if (earnedLabels.has('Early start')) push({ id: 'early', name: 'Early start', pts: v.earlyStart, state: 'done', dn: `Started within ${v.earlyWin} min of waking` });
@@ -5193,11 +5197,37 @@
     if (tmLive && tmLive.emergency) ems.push(tmLive.startWall);
     const rcat = new Set(live(data.categories).filter((c) => c.earn && c.earn.pts > 0 && c.kind === 'neutral').map((c) => c.id));
     const isWo = (s) => (kindOf(s.type) === 'neutral' && isWorkout(s)) || (kindOf(s.type) === 'break' && !!s.active); // v107: the Active break from the break picker is a workout too: a workout (not the 10 minute active break): up to an hour of it is free between rounds
-    const rts = sessList.filter((s) => (rcat.has(s.type) || isWo(s)) && !s.emergency && s.seconds >= (isWo(s) ? 300 : 60)).map((s) => ({ t0: s.start, sec: s.seconds, w: isWo(s) }));
-    if (tmLive && (rcat.has(tmLive.type) || isWo(tmLive)) && !tmLive.emergency && elapsedMs(tmLive) >= 60000) rts.push({ t0: tmLive.startWall, sec: Math.round(elapsedMs(tmLive) / 1000), w: isWo(tmLive) }); // a shower, meal or workout that is running right now counts too
+    const rts = sessList.filter((s) => (rcat.has(s.type) || isWo(s)) && !s.emergency && s.seconds >= (isWo(s) ? 300 : 60)).map((s) => ({ t0: s.start, sec: s.seconds, w: isWo(s), ty: s.type }));
+    if (tmLive && (rcat.has(tmLive.type) || isWo(tmLive)) && !tmLive.emergency && elapsedMs(tmLive) >= 60000) rts.push({ t0: tmLive.startWall, sec: Math.round(elapsedMs(tmLive) / 1000), w: isWo(tmLive), ty: tmLive.type }); // a shower, meal or workout that is running right now counts too
+    rts.sort((a, b) => a.t0 - b.t0); // two logged breaks of the same kind at the same time count once
+    for (let i = 1, end = rts.length ? rts[0].t0 + rts[0].sec * 1000 : 0; i < rts.length; i++) { const x = rts[i], ov = Math.max(0, Math.round((end - x.t0) / 1000)); if (ov > 0) { x.t0 += ov * 1000; x.sec = Math.max(0, x.sec - ov); } end = Math.max(end, x.t0 + x.sec * 1000); }
+    for (let i = rts.length - 1; i >= 0; i--) if (rts[i].sec < 1) rts.splice(i, 1);
     const rtFree = (list) => Math.min(ROUND_EM_MAX, list.filter((r) => !r.w).reduce((n, r) => n + r.sec, 0)) + Math.min(ROUND_WORK_FREE, list.filter((r) => r.w).reduce((n, r) => n + r.sec, 0));
     const crs = live(data.redemptions).filter((r) => r.chainRestore).map((r) => r.after), cbAt = (l) => crs.some((c) => Math.abs(c - l) <= 120000);
-    let parts = [], k = 1, acc = 0, last = null, closed = null, emN = 0, maxK = 1, doneN = 0, bank = 0, rstart = null; const events = [], log = [];
+    // v125: every logged break between two study sessions is added up in one tally. An emergency break, a meal, a shower or a workout are each free up to their own limit
+    // and different kinds add up; the first 5 minutes of every stretch of time that was not logged are forgiven; only the rest comes out of the bank.
+    const emItems = sessList.filter((s) => s.emergency && s.seconds >= 60).map((s) => ({ t0: s.start, e: s.start + (s.seconds + (s.pausedSec || 0)) * 1000, sec: s.seconds, kd: 'em', ty: 'em' }));
+    if (tmLive && tmLive.emergency && elapsedMs(tmLive) >= 60000) emItems.push({ t0: tmLive.startWall, e: Date.now(), sec: Math.round(elapsedMs(tmLive) / 1000), kd: 'em', ty: 'em' });
+    const brkItems = emItems.concat(rts.map((r) => ({ t0: r.t0, e: r.t0 + r.sec * 1000, sec: r.sec, kd: r.w ? 'wo' : 'rt', ty: r.w ? 'wo' : r.ty })));
+    function cover(lastMs, endMs, emLeft) {
+      const its = brkItems.filter((x) => x.t0 >= lastMs - 120000 && x.t0 < endMs).sort((a, b) => a.t0 - b.t0);
+      let nEm = 0, free = 0, forgive = 0, inner = 0, n = 0, cur = lastMs, covEnd = 0, ei = 0; const by = {};
+      its.forEach((x) => {
+        if (x.kd === 'em' && nEm >= emLeft) return;
+        const key = x.kd === 'em' ? 'em' + (ei++) : x.ty, cap = x.kd === 'wo' ? ROUND_WORK_FREE : ROUND_EM_MAX; // each emergency break has its own 35 minutes; a meal, a shower, a workout each have a pool of their own
+        const s0 = Math.max(x.t0, covEnd); covEnd = Math.max(covEnd, x.e); // breaks that overlap are counted once
+        const part = Math.max(0, Math.min((x.e - s0) / 1000, x.sec, cap - (by[key] || 0)));
+        if (x.kd === 'em') nEm++;
+        n++; if (part <= 0) return;
+        by[key] = (by[key] || 0) + part; free += part;
+        const fs = Math.max(s0, cur); // the free part is the start of the break; whatever is over its limit is time away like any other
+        if (fs > cur) { const g = (fs - cur) / 1000, f = Math.min(g, BANK_GRACE); forgive += f; inner += f; }
+        cur = Math.max(cur, fs + part * 1000);
+      });
+      const trail = Math.max(0, (endMs - cur) / 1000);
+      return { n, nEm, free, forgive: forgive + Math.min(trail, BANK_GRACE), inner, cur, trail };
+    }
+    let cv0 = null, parts = [], k = 1, acc = 0, last = null, closed = null, emN = 0, maxK = 1, doneN = 0, bank = 0, rstart = null; const events = [], log = [];
     const rowRound = (how, pts, en) => log.push({ t: 'round', ms: en === undefined ? last : en, k, st: rstart !== null ? rstart : last, en: en === undefined ? last : en, min: acc, how, pts: pts === undefined ? roundPts(k) : pts });
     const reset = () => { k = 1; acc = 0; bank = 0; emN = 0; parts = []; rstart = null; };
     it.forEach((x) => {
@@ -5216,6 +5246,7 @@
           else if (rt) { /* free */ }
           else if (eff < ROUND_BRK) { /* what is left after the meal or shower is too short to count */ }
           else if (eff <= allow || cb) bank = Math.max(0, bank - eff);
+          else if (k >= 2 && (cv0 = cover(last, x.st, ROUND_EM_N - emN)).n >= 1 && Math.max(0, gap - cv0.free - cv0.forgive) <= allow) { const unc = Math.max(0, gap - cv0.free - cv0.forgive); emN += cv0.nEm; if (unc >= ROUND_BRK) bank = Math.max(0, bank - unc); }
           else { if (k >= 2) { log.push({ t: 'end', k: k - 1, why: 'late', last, at: x.st, gapMin: Math.round(eff / 60), lim: Math.round(allow / 60), restorable: gap <= CHAIN_WIN, ms: x.st }); } reset(); }
         }
       }
@@ -5237,7 +5268,7 @@
         else { closed = { k, pts: p, sec: acc }; rowRound('last', p); reset(); }
       }
     });
-    let late = null, bankLeft = bank, emSec = 0;
+    let late = null, bankLeft = bank, emSec = 0, safeAt = null, cvL = null;
     if (last !== null && !(tmLive && kindOf(tmLive.type) === 'study') && !(day && day !== todayStr())) {
       const away = (Date.now() - last) / 1000, allowNow = allowSec(bank);
       const rtIn = rts.filter((r) => r.t0 >= last - 120000), awayX = rtIn.length ? Math.max(0, away - rtFree(rtIn)) : away; // time away without the meal or shower
@@ -5246,6 +5277,11 @@
       bankLeft = rtNow || ems.some((t0) => t0 >= last - 120000) || awayX < ROUND_BRK ? bank : Math.max(0, bank - awayX); // same as when you come back: a break of 8+ minutes comes out of the bank in full // a shower, meal or emergency break does not use the bank
       const nRun = Math.min(ems.filter((t0) => t0 >= last - 120000).length, ROUND_EM_N - emN);
       if (nRun >= 1 && emRun && away <= nRun * emGap(emN)) { emSec = nRun * emGap(emN); emN += nRun; }
+      else if (k >= 2 && awayX >= ROUND_BRK && awayX > allowNow && !rtNow && !cbNow && (cvL = cover(last, Date.now(), ROUND_EM_N - emN)).n >= 1 && Math.max(0, away - cvL.free - cvL.forgive) <= allowNow) {
+        const unc = Math.max(0, away - cvL.free - cvL.forgive); emN += cvL.nEm; bankLeft = unc >= ROUND_BRK ? Math.max(0, bank - unc) : bank;
+        // the deadline, counting the 5 minute grace after the last logged break
+        safeAt = cvL.cur + (BANK_GRACE + Math.max(0, allowNow - Math.max(0, (cvL.cur - last) / 1000 - cvL.free - cvL.inner))) * 1000;
+      }
       else if (awayX >= ROUND_BRK && awayX > allowNow && !rtNow && !cbNow) {
         if (k >= 2) {
           log.push({ t: 'end', k: k - 1, why: 'late', last, at: Date.now(), gapMin: Math.round(awayX / 60), lim: Math.round(allowNow / 60), restorable: awayX <= CHAIN_WIN, now: true, ms: Date.now() });
@@ -5255,7 +5291,7 @@
       }
     }
     if (day) { const on = (ms) => ms === undefined || ymd(new Date(ms)) === day; for (let i = log.length - 1; i >= 0; i--) if (!on(log[i].ms)) log.splice(i, 1); for (let i = events.length - 1; i >= 0; i--) if (!on(events[i].t)) events.splice(i, 1); }
-    return { k, acc, events, parts, log, maxK, doneN, paid: false, lastEn: last, late, done: false, closed, emUsed: emN >= ROUND_EM_N, emN, emSec, emActive: !!(tmLive && tmLive.emergency), bank, bankLeft, allow: allowSec(bank), bankOn: true };
+    return { k, acc, events, parts, log, maxK, doneN, paid: false, lastEn: last, late, done: false, closed, emUsed: emN >= ROUND_EM_N, emN, emSec, emActive: !!(tmLive && tmLive.emergency), bank, bankLeft, allow: allowSec(bank), bankOn: true, safeAt };
   }
   // routine logging: small rewards for categories that have "earn" set (meals, shower...), capped per day
   function routineInfo(sessList, tmLive) {
@@ -5273,7 +5309,7 @@
     const r = roundNow(), t = data.timer;
     if (r.closed) return `Last round done · +${r.closed.pts}`;
     if (r.emActive) return r.lastEn ? `Emergency break · chain safe · back by ${hhmm(r.lastEn + emSecOf(r) * 1000)}` : 'Emergency break · chain safe';
-    if (r.bankOn) { const b = `Round ${r.k} · ${Math.floor(r.acc / 60)}/60 min${r.bankLeft ? ` · bank ${Math.floor(r.bankLeft / 60)}m` : ''}`; return r.k >= 2 && r.lastEn && t && !isStudyTimer(t) ? `${b} · back by ${hhmm(r.lastEn + retWin(t, r) * 1000)}` : b; }
+    if (r.bankOn) { const b = `Round ${r.k} · ${Math.floor(r.acc / 60)}/60 min${r.bankLeft ? ` · bank ${Math.floor(r.bankLeft / 60)}m` : ''}`; return r.k >= 2 && r.lastEn && t && !isStudyTimer(t) ? `${b} · back by ${hhmm(r.safeAt || (r.lastEn + retWin(t, r) * 1000))}` : b; }
     const base = r.done ? `Round ${r.k} · break due · ${short(r.acc)}` : `Round ${r.k} · ${Math.floor(r.acc / 60)}/60 min`;
     if (r.done && r.lastEn && t && !isStudyTimer(t)) return `${base} · back by ${hhmm(r.lastEn + retWin(t) * 1000)}`;
     return base;
@@ -5340,9 +5376,9 @@
       : `<div class="x">Chain ended · ${e.why === 'mid' ? `away ${e.gapMin} min in the middle of Round ${e.k}` : `back ${e.gapMin} min late (limit ${e.lim || 15})`}<small>${hhmm(e.last)} · Round ${e.k} lost${e.restorable ? ' · you can restore it' : ''}</small></div>`).join('');
     let sub;
     if (r.emActive) sub = r.lastEn ? `Emergency break · back by ${hhmm(r.lastEn + emSecOf(r) * 1000)}` : 'Emergency break';
-    else if (t && t.roundBreak) sub = r.lastEn ? `On break · back by ${hhmm(r.lastEn + retWin(t, r) * 1000)}` : 'On break';
+    else if (t && t.roundBreak) sub = r.lastEn ? `On break · back by ${hhmm(r.safeAt || (r.lastEn + retWin(t, r) * 1000))}` : 'On break';
     else if (t && isStudyTimer(t)) sub = r.bankOn ? `Studying now${r.bank ? ` · bank ${Math.floor(r.bank / 60)} min` : ''}` : r.done ? 'Studying · break due' : 'Studying now';
-    else if (r.bankOn && r.k >= 2 && r.lastEn) { const dl = r.lastEn + r.allow * 1000; sub = Date.now() < dl ? `Away · back by ${hhmm(dl)} to keep your chain` : 'Chain ended'; }
+    else if (r.bankOn && r.k >= 2 && r.lastEn) { const dl = r.safeAt || (r.lastEn + r.allow * 1000); sub = Date.now() < dl ? `🔒 Chain safe until ${hhmm(dl)}` : 'Chain ended'; }
     else if (r.done && r.lastEn) { const dl = r.lastEn + ROUND_RET * 1000; sub = Date.now() < dl ? `Break due · back by ${hhmm(dl)} to keep your chain` : 'Chain ended'; }
     else sub = r.lastEn ? `Last study ended ${hhmm(r.lastEn)}` : 'Study 60 minutes to start your chain';
     const nowRow = `<div class="n">Round ${r.k} · ${r.done && !r.bankOn ? 'hour done' : Math.floor(r.acc / 60) + '/60 min'}<small>${sub}</small></div>`;
@@ -6471,6 +6507,6 @@
     bkInit();
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
     // expose a small hook for automated tests
-    window.__st = { msPickPrize, msOdds, restorePrice, restoresToday, restoreFull, famOf, bossRoster: BOSS_ROSTER, bossArt, bossPick, bossRoll, bossCtx, bossInfo, startTimer, rndText, roundNow, APP_VERSION, get data() { return data; }, get hist() { return hist; }, persist, ui, render, computePoints, rewardState, rewardPrice, levelOf, subjectGroups, actualRaw, donutSlices, weekReview, parseQuickEntry, streak, dayStats, isRest, ting, weekStats, mergeData, todayStr, resolvePlan, blockActual, blockTimes, blockStatus, parseQuickLines, activePlanDate, ttDate, anchorMs };
+    window.__st = { roundsOfDay, stopTimer, msPickPrize, msOdds, restorePrice, restoresToday, restoreFull, famOf, bossRoster: BOSS_ROSTER, bossArt, bossPick, bossRoll, bossCtx, bossInfo, startTimer, rndText, roundNow, APP_VERSION, get data() { return data; }, get hist() { return hist; }, persist, ui, render, computePoints, rewardState, rewardPrice, levelOf, subjectGroups, actualRaw, donutSlices, weekReview, parseQuickEntry, streak, dayStats, isRest, ting, weekStats, mergeData, todayStr, resolvePlan, blockActual, blockTimes, blockStatus, parseQuickLines, activePlanDate, ttDate, anchorMs };
   })();
 })();
