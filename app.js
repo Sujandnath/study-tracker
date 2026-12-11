@@ -760,7 +760,9 @@
     const t = data && data.timer, on = !!(t && isStudyTimer(t) && !t.pausedAt && !t.roundBreak && !t.emergency), now = Date.now(), topic = on ? (t.topic || '') : '';
     if (on === focusPub.on && topic === focusPub.topic && now - focusPub.at < 4000) return;
     focusPub = { on, at: now, topic };
-    try { localStorage.setItem('studytracker-focus', JSON.stringify({ on, at: now, topic })); } catch (e) { /* private mode */ }
+    let chain = null; // v124: the extension's block page shows where your chain is
+    if (on) { try { const r = roundNow(), n = nextLootInfo(r); chain = { round: r.k, lootRound: n.k, lootMin: n.mins }; } catch (e) { /* no chain info */ } }
+    try { localStorage.setItem('studytracker-focus', JSON.stringify({ on, at: now, topic, chain })); } catch (e) { /* private mode */ }
   }
   function tick() {
     focusPublish();
@@ -1270,24 +1272,52 @@
   // =====================================================================
   const SUM_TABS = [['type', 'Activity'], ['subject', 'Subject'], ['topic', 'Topics'], ['tod', 'Time of day'], ['cmp', 'Compare']];
   const datesIn = (a, b) => { const o = []; for (let x = a, g = 0; x <= b && g < 400; x = addDays(x, 1), g++) o.push(x); return o; };
+  // v124: the night-shift view, 8 am yesterday to 8 am on the chosen date
+  const SHIFT_H = 8;
+  function shiftWin(d) { const x = parseYmd(addDays(d, -1)), w0 = new Date(x.getFullYear(), x.getMonth(), x.getDate(), SHIFT_H).getTime(); return [w0, w0 + 86400000]; }
+  const shiftLabel = (d) => { const [w0, w1] = shiftWin(d), f = (t) => new Date(t).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }) + ' ' + SHIFT_H + ':00 am'; return f(w0) + ' → ' + f(w1); };
   function sumRange(d, period) {
+    if (period === 'shift') return [addDays(d, -1), d];
     if (period === 'week') { const a = weekStart(d); return [a, addDays(a, 6)]; }
     if (period === 'month') { const x = parseYmd(d); return [ymd(new Date(x.getFullYear(), x.getMonth(), 1)), ymd(new Date(x.getFullYear(), x.getMonth() + 1, 0))]; }
     return [d, d];
   }
   function sumPrev(d, period) {
+    if (period === 'shift') return [addDays(d, -2), addDays(d, -1)];
     if (period === 'week') return sumRange(addDays(weekStart(d), -7), 'week');
     if (period === 'month') { const x = parseYmd(d); return sumRange(ymd(new Date(x.getFullYear(), x.getMonth() - 1, 1)), 'month'); }
     return [addDays(d, -1), addDays(d, -1)];
   }
-  function sumData(a, b) {
-    const days = datesIn(a, b), sess = live(data.sessions).filter((s) => s.date >= a && s.date <= b);
-    let gapBreak = 0, untracked = 0, sleep = 0, sleepN = 0;
-    days.forEach((x) => { const ds = dayStats(x); gapBreak += ds.gapBreak; untracked += ds.untracked; if (ds.tot.sleep) { sleep += ds.tot.sleep; sleepN++; } });
+  function shiftGaps(list, w0, w1) {
+    const now = Date.now(), iv = list.map((x) => ({ s: x.start, e: x.start + (x.seconds + (x.pausedSec || 0)) * 1000, kind: skind(x) }));
+    const tm = data.timer; if (tm && tm.startWall >= w0 && tm.startWall < w1) iv.push({ s: tm.startWall, e: tm.startWall + elapsedMs(tm) + ((tm.pauseSec || 0) * 1000), kind: skind(tm) });
+    const sleeps = iv.filter((x) => x.kind === 'sleep').sort((x, y) => (y.e - y.s) - (x.e - x.s)), wake = sleeps.length ? sleeps[0].e : null;
+    const occ = iv.filter((x) => x.kind !== 'sleep' || (wake !== null && x.s >= wake - 60000 && x !== sleeps[0])).sort((x, y) => x.s - y.s);
+    let gapBreak = 0, untracked = 0, cursor = wake !== null ? wake : (occ.length ? occ[0].s : null);
+    if (cursor !== null) {
+      const push = (a, b) => { if (b - a >= 60000) { const sec = Math.round((b - a) / 1000); if (sec <= gapCapMin() * 60) gapBreak += sec; else untracked += sec; } };
+      occ.forEach((o) => { if (o.s > cursor) push(cursor, o.s); cursor = Math.max(cursor, o.e); });
+      if (now < w1 && now > cursor) push(cursor, now);
+    }
+    return { gapBreak, untracked };
+  }
+  function sumData(a, b, win) {
+    const days = datesIn(a, b), hide = !!data.settings.sumHideOut;
+    let all, gapBreak = 0, untracked = 0, sleep = 0, sleepN = 0;
+    if (win) {
+      all = live(data.sessions).filter((s) => { const t = kindOf(s.type) === 'sleep' ? s.start + s.seconds * 1000 : s.start; return t >= win[0] && t < win[1]; });
+      ({ gapBreak, untracked } = shiftGaps(all, win[0], win[1]));
+      sleep = all.filter((s) => kindOf(s.type) === 'sleep').reduce((n, s) => n + s.seconds, 0); sleepN = sleep ? 1 : 0;
+    } else {
+      all = live(data.sessions).filter((s) => s.date >= a && s.date <= b);
+      days.forEach((x) => { const ds = dayStats(x); gapBreak += ds.gapBreak; untracked += ds.untracked; if (ds.tot.sleep) { sleep += ds.tot.sleep; sleepN++; } });
+    }
+    const sess = hide ? all.filter((s) => !isReading(s)) : all, hidden = hide ? all.filter((s) => isReading(s)).reduce((n, s) => n + s.seconds, 0) : 0;
     const k = (kd) => sess.filter((s) => skind(s) === kd).reduce((n, s) => n + s.seconds, 0);
     const study = k('study'), brk = k('break') + gapBreak;
-    return { days, sess, gapBreak, untracked, sleep, sleepN, study, brk, ratio: study + brk ? Math.round(study / (study + brk) * 100) : 0, entries: sess.length };
+    return { days, sess, gapBreak, untracked, sleep, sleepN, study, brk, hidden, ratio: study + brk ? Math.round(study / (study + brk) * 100) : 0, entries: sess.length };
   }
+  const sumDataP = (d, period, prev) => { if (period !== 'shift') { const [a, b] = prev ? sumPrev(d, period) : sumRange(d, period); return sumData(a, b); } const dd = prev ? addDays(d, -1) : d, [a, b] = sumRange(dd, 'shift'); return sumData(a, b, shiftWin(dd)); };
   function todBuckets(sess) {
     const b = [0, 1, 2, 3].map(() => ({ study: 0, other: 0 }));
     sess.filter((s) => skind(s) !== 'sleep').forEach((s) => {
@@ -1311,9 +1341,9 @@
   function summaryCard(d) {
     const sm = ui.sum = ui.sum || { tab: 'type', period: 'day' };
     if (!SUM_TABS.some(([k]) => k === sm.tab)) sm.tab = 'type';
-    const [a, b] = sumRange(d, sm.period), sd = sumData(a, b), today = todayStr(), isToday = d === today;
+    const [a, b] = sumRange(d, sm.period), sd = sumDataP(d, sm.period), dl = sm.period === 'day' || sm.period === 'shift', today = todayStr(), isToday = d === today;
     const tab = sm.tab, goal = data.settings.dailyGoalMin * 60;
-    const when = sm.period === 'day' ? (isToday ? 'today' : fmtShort(d)) : sm.period === 'week' ? (weekStart(today) === a ? 'this week' : `week of ${fmtShort(a)}`) : (today.slice(0, 7) === a.slice(0, 7) ? 'this month' : parseYmd(a).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }));
+    const when = sm.period === 'shift' ? (isToday ? 'this shift' : `the shift ending ${fmtShort(d)}`) : dl ? (isToday ? 'today' : fmtShort(d)) : sm.period === 'week' ? (weekStart(today) === a ? 'this week' : `week of ${fmtShort(a)}`) : (today.slice(0, 7) === a.slice(0, 7) ? 'this month' : parseYmd(a).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }));
     const slicesAll = donutSlices(sd.sess, { gapBreak: sd.gapBreak }, tab === 'subject' ? 'subject' : tab === 'topic' ? 'topic' : 'type');
     const nSess = (name) => sd.sess.filter((s) => s.topic.toLowerCase() === name.toLowerCase()).length;
     let hero = '', sub = '', badge = '', bar = '', body = '';
@@ -1328,9 +1358,9 @@
       bar = barHtml(sl);
       body = sl.length ? `<div class="sm-grid">${sumCards(sl, total, tab === 'type')}</div>` : '<div class="note" style="margin:14px 0">Log some time and your split shows up here.</div>';
       if (tab === 'subject') {
-        const subs = live(data.subjects).filter((x) => !x.noWeekly && live(data.topics).some((t) => t.subjectId === x.id)), got = new Set(slicesAll.map((x) => x.id));
+        const subs = live(data.subjects).filter((x) => !x.noWeekly && !(data.settings.sumHideOut && (x.rules || []).some((r) => r.out)) && live(data.topics).some((t) => t.subjectId === x.id)), got = new Set(slicesAll.map((x) => x.id));
         const miss = subs.filter((x) => !got.has(x.id));
-        if (miss.length) body += `<div class="sm-miss"><span>Not studied ${sm.period === 'day' ? 'yet' : 'in this period'}</span>${miss.map((x) => `<b>${esc(x.name)}</b>`).join('')}</div>`;
+        if (miss.length) body += `<div class="sm-miss"><span>Not studied ${dl ? 'yet' : 'in this period'}</span>${miss.map((x) => `<b>${esc(x.name)}</b>`).join('')}</div>`;
       }
     } else if (tab === 'tod') {
       const bk = todBuckets(sd.sess), mx = Math.max(1, ...bk.map((x) => x.study + x.other)), best = bk.reduce((bi, x, i) => (x.study > bk[bi].study ? i : bi), 0);
@@ -1341,13 +1371,13 @@
           <div class="sm-tb"><i class="st" style="width:${bk[i].study / mx * 100}%"></i><i class="ot" style="width:${bk[i].other / mx * 100}%"></i></div>
           <div class="sm-tv"><b>${short(bk[i].study)}</b> study · ${short(bk[i].other)} other</div></div>`).join('')}</div>`;
       const st = sd.sess.filter((s) => skind(s) === 'study').sort((x, y) => x.start - y.start);
-      const longest = sm.period === 'day' ? longestStretch(sd.sess) : Math.max(0, ...sd.days.map((x) => longestStretch(sd.sess.filter((s) => s.date === x))));
-      body += `<div class="sm-chips">${sm.period === 'day' && st.length ? `<span>▶ Started <b>${hmOf(st[0].start)}</b></span><span>■ Last study ended <b>${hmOf(st[st.length - 1].start + st[st.length - 1].seconds * 1000)}</b></span>` : ''}<span>⏱ Longest stretch <b>${short(longest)}</b></span></div>`;
+      const longest = dl ? longestStretch(sd.sess) : Math.max(0, ...sd.days.map((x) => longestStretch(sd.sess.filter((s) => s.date === x))));
+      body += `<div class="sm-chips">${dl && st.length ? `<span>▶ Started <b>${hmOf(st[0].start)}</b></span><span>■ Last study ended <b>${hmOf(st[st.length - 1].start + st[st.length - 1].seconds * 1000)}</b></span>` : ''}<span>⏱ Longest stretch <b>${short(longest)}</b></span></div>`;
     } else {
       let [pa, pb] = sumPrev(d, sm.period);
-      const ndays = sd.days.filter((x) => x <= today).length, partial = sm.period !== 'day' && ndays < sd.days.length;
+      const ndays = sd.days.filter((x) => x <= today).length, partial = !dl && ndays < sd.days.length;
       if (partial) pb = addDays(pa, Math.max(0, ndays - 1)); // a week or month still in progress is compared with the same number of days before it
-      const pv = sumData(pa, pb), vs = sm.period === 'day' ? 'yesterday' : sm.period === 'week' ? 'last week' : 'last month';
+      const pv = dl ? sumDataP(d, sm.period, true) : sumData(pa, pb), vs = sm.period === 'shift' ? 'the shift before' : dl ? 'yesterday' : sm.period === 'week' ? 'last week' : 'last month';
       const dS = sd.study - pv.study;
       hero = sgnT(dS) === '0m' ? '±0' : sgnT(dS); sub = `of study ${when} vs ${vs}${partial ? ` (first ${ndays} ${ndays === 1 ? 'day' : 'days'})` : ''}`;
       badge = sd.ratio || pv.ratio ? `<span class="sm-badge ${sd.ratio >= pv.ratio ? 'ok' : ''}">${sd.ratio}% study vs break</span>` : '';
@@ -1359,22 +1389,25 @@
       const cnt = (v) => String(v);
       body = `<div class="sm-rows"><div class="sm-r head"><span></span><b>Now</b><i>${vs[0].toUpperCase() + vs.slice(1)}</i><em>Change</em></div>
         ${row('Study', sd.study, pv.study, short, true)}${row('Break incl. gaps', sd.brk, pv.brk, short, false)}${row('Study vs break', sd.ratio, pv.ratio, pct, true)}${row('Entries', sd.entries, pv.entries, cnt, true)}</div>`;
-      if (sm.period === 'day') {
+      if (dl) {
         const prev7 = sumData(addDays(d, -7), addDays(d, -1)), avg = Math.round(prev7.study / 7), dA = sd.study - avg;
         body += `<div class="sm-chips"><span>📈 7-day average <b>${short(avg)}</b></span><span class="${dA >= 0 ? 'good' : 'bad'}">${dA >= 0 ? '▲' : '▼'} <b>${short(Math.abs(dA))}</b> ${dA >= 0 ? 'above' : 'below'} your average</span></div>`;
       }
     }
-    const nd = Math.max(1, sd.days.filter((x) => x <= today).length), gTot = goal * nd, gp = gTot ? Math.min(100, sd.study / gTot * 100) : 0;
-    const goalStrip = tab !== 'cmp' && goal ? `<div class="sm-goal"><div><span>${sm.period === 'day' ? 'Daily study goal' : 'Study goal for ' + nd + (nd === 1 ? ' day' : ' days')}</span><b class="${gp >= 100 ? 'ok' : ''}">${Math.round(sd.study / gTot * 100)}% · ${short(sd.study)} of ${short(gTot)}</b></div><div class="sm-gb"><i style="width:${gp}%"></i></div></div>` : '';
-    const sleepChip = sm.period === 'day' ? `🌙 ${sd.sleep ? `Slept <b>${short(sd.sleep)}</b> ${isToday ? 'last night' : 'that night'}` : 'No sleep logged'}` : `🌙 ${sd.sleepN ? `Slept <b>${short(Math.round(sd.sleep / sd.sleepN))}</b> avg per night` : 'No sleep logged'}`;
+    const nd = sm.period === 'shift' ? 1 : Math.max(1, sd.days.filter((x) => x <= today).length), gTot = goal * nd, gp = gTot ? Math.min(100, sd.study / gTot * 100) : 0;
+    const goalStrip = tab !== 'cmp' && goal ? `<div class="sm-goal"><div><span>${dl ? 'Daily study goal' : 'Study goal for ' + nd + (nd === 1 ? ' day' : ' days')}</span><b class="${gp >= 100 ? 'ok' : ''}">${Math.round(sd.study / gTot * 100)}% · ${short(sd.study)} of ${short(gTot)}</b></div><div class="sm-gb"><i style="width:${gp}%"></i></div></div>` : '';
+    const sleepChip = dl ? `🌙 ${sd.sleep ? `Slept <b>${short(sd.sleep)}</b> ${isToday ? 'last night' : 'that night'}` : 'No sleep logged'}` : `🌙 ${sd.sleepN ? `Slept <b>${short(Math.round(sd.sleep / sd.sleepN))}</b> avg per night` : 'No sleep logged'}`;
+    const hasOut = live(data.subjects).some((x) => (x.rules || []).some((r) => r.out)), hideOn = !!data.settings.sumHideOut;
+    const hideRow = sm.period === 'shift' || hasOut ? `<div class="sm-hide"><span class="sm-rng">${sm.period === 'shift' ? esc(shiftLabel(d)) : ''}${hideOn && sd.hidden ? `${sm.period === 'shift' ? ' · ' : ''}${short(sd.hidden)} non-syllabus hidden` : ''}</span>${hasOut ? `<label class="sm-sw"><input type="checkbox" data-change="sum-hideout" ${hideOn ? 'checked' : ''}><i></i>Hide non-syllabus subjects</label>` : ''}</div>` : '';
     return `<div class="card sum">
       <h2>Summary <small>${sd.entries} ${sd.entries === 1 ? 'entry' : 'entries'}</small></h2>
-      <div class="sm-ctl"><div class="seg sm-per">${[['day', 'Day'], ['week', 'Week'], ['month', 'Month']].map(([k, l]) => `<button class="${sm.period === k ? 'on' : ''}" data-action="sum-period" data-v="${k}">${l}</button>`).join('')}</div></div>
+      <div class="sm-ctl"><div class="seg sm-per">${[['day', 'Day'], ['shift', 'Shift'], ['week', 'Week'], ['month', 'Month']].map(([k, l]) => `<button class="${sm.period === k ? 'on' : ''}" data-action="sum-period" data-v="${k}">${l}</button>`).join('')}</div></div>
       <div class="seg sm-tabs">${SUM_TABS.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-action="sum-tab" data-v="${k}">${l}</button>`).join('')}</div>
+      ${hideRow}
       ${sd.sess.some((x) => skind(x) !== 'sleep') ? `<div class="sm-hero"><div><div class="sm-big">${hero}</div><div class="sm-sub">${sub}</div></div>${badge}</div>
-      ${bar}${body}` : `<div class="sm-none"><div class="sm-none-i">${sm.period === 'day' ? (isToday ? '☀️' : '🗓️') : '📅'}</div><b>${sm.period === 'day' ? (isToday ? 'A fresh day' : 'Nothing logged') : 'Nothing logged yet'}</b><span>${isToday && sm.period === 'day' ? 'Start a timer or add an entry and your breakdown will appear here.' : 'No entries for this ' + sm.period + '.'}</span></div>`}${goalStrip}
-      <div class="sm-foot"><span class="sm-chip lav">${sleepChip}</span>${sd.untracked ? `<span class="sm-chip">⏳ <b>${short(sd.untracked)}</b> untracked <small>gaps over ${fmtDur(gapCapMin())}</small></span>` : ''}${sm.period === 'day' ? '<button class="linkbtn" data-action="sleep-log">Log sleep</button>' : ''}</div>
-      ${sm.period === 'day' ? restLine(d) : ''}
+      ${bar}${body}` : `<div class="sm-none"><div class="sm-none-i">${dl ? (isToday ? '☀️' : '🗓️') : '📅'}</div><b>${dl ? (isToday ? 'A fresh day' : 'Nothing logged') : 'Nothing logged yet'}</b><span>${isToday && dl ? 'Start a timer or add an entry and your breakdown will appear here.' : 'No entries for this ' + sm.period + '.'}</span></div>`}${goalStrip}
+      <div class="sm-foot"><span class="sm-chip lav">${sleepChip}</span>${sd.untracked ? `<span class="sm-chip">⏳ <b>${short(sd.untracked)}</b> untracked <small>gaps over ${fmtDur(gapCapMin())}</small></span>` : ''}${dl ? '<button class="linkbtn" data-action="sleep-log">Log sleep</button>' : ''}</div>
+      ${dl ? restLine(d) : ''}
     </div>`;
   }
   const hms2 = (sec) => { sec = Math.round(sec); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60); return h ? `${h}h ${pad(m)}m` : `${m}m`; };
@@ -2477,8 +2510,9 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 123, APP_DATE = '11 Dec 2026';
+  const APP_VERSION = 124, APP_DATE = '11 Dec 2026';
   const CHANGELOG = [
+    [124, '11 Dec', 'Summary: new Shift view for night shifts (8 am yesterday to 8 am on the chosen day, beside Day / Week / Month) and a switch to hide subjects set as outside the syllabus from the summary. The switch shows only when you have such a subject, and the choice is remembered. The app also passes your chain round and time to the next loot to the Focus extension (v1.2), which shows it on its block page.'],
     [123, '11 Dec', 'The app now tells an optional browser extension (Study Tracker Focus, separate download) when a study timer is running, so it can block distracting websites only during study. Nothing changes in the app itself.'],
     [122, '11 Dec', 'The "This session" notes list now always scrolls inside the "What\'s on your mind?" card, so many notes can never change the card\'s height (it stays exactly as tall as the timer).'],
     [121, '11 Dec', 'The "What\'s on your mind?" card is now as tall as the timer card on wide screens, and under the box it lists everything you wrote during this session or block (newest first, scrolls when long), or says nothing was written yet.'],
@@ -5289,11 +5323,13 @@
         <div class="chb-t"><span>Round pays</span><b>${p0 ? '+' + p0 : '–'}</b><small>${p1 ? 'then +' + p1 : ''}</small></div>
       </div>${back}`;
   }
-  function nextLootHtml(r) { // v118: when the next chain loot arrives
+  function nextLootInfo(r) {
     let k = Math.max(4, r.k); if (k % 2) k++;
     if (r.k === k && r.acc >= ROUND_SEC) k += 2; // this round's loot is already won
-    const left = Math.max(0, ROUND_SEC - r.acc) + (k - r.k) * ROUND_SEC;
-    const mins = Math.max(0, Math.ceil(left / 60)), tx = mins >= 60 ? `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, '0')}m` : `${mins} min`;
+    return { k, mins: Math.max(0, Math.ceil((Math.max(0, ROUND_SEC - r.acc) + (k - r.k) * ROUND_SEC) / 60)) };
+  }
+  function nextLootHtml(r) { // v118: when the next chain loot arrives
+    const { k, mins } = nextLootInfo(r), tx = mins >= 60 ? `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, '0')}m` : `${mins} min`;
     return `<div class="note ch-loot">🎁 Next loot: Round ${k} · ${tx} of study to go · then every 2 rounds</div>`;
   }
   function chainCardHtml(pts) {
@@ -6319,6 +6355,7 @@
     'ask-focus': (el) => { data.settings.askFocus = !!el.checked; touch(data.settings); persist(true); },
     sound: (el) => { data.settings.sound = !!el.checked; touch(data.settings); persist(true); if (el.checked) ting(); },
     'tt-date': (el) => { if (el.value) { ui.tt.date = el.value; render(); } },
+    'sum-hideout': (el) => { data.settings.sumHideOut = !!el.checked; touch(data.settings); persist(true); render(); },
     'tt-anchor': (el) => { data.settings.dayStart = el.value || '05:00'; touch(data.settings); persist(true); render(); },
     'jr-month': (el) => { ui.jr.month = el.value; render(); },
     'prog-month': (el) => { if (el.value) { ui.prog.month = el.value; render(); } },

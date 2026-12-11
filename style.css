@@ -1399,3 +1399,13 @@ html:has(body.focus-lock), body.focus-lock, body.focus-lock #main { overflow: hi
 .mind-n { padding: 6px 0; border-bottom: 1px solid #eef2f8; font-size: 14px; }
 .mind-n small { display: block; color: #64748b; font-size: 11.5px; font-weight: 600; margin-bottom: 2px; }
 .mind-empty { color: #94a3b8; font-size: 13px; padding: 10px 0; text-align: center; }
+/* v124: shift range + hide non-syllabus switch in the Summary */
+.sm-hide { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0 2px; }
+.sm-rng { font-size: 12.5px; font-weight: 600; color: #64748b; }
+.sm-sw { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: #334155; cursor: pointer; margin-left: auto; }
+.sm-sw input { position: absolute; opacity: 0; pointer-events: none; }
+.sm-sw i { width: 38px; height: 22px; border-radius: 99px; background: #cbd5e1; position: relative; transition: background .15s; flex: none; }
+.sm-sw i::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: left .15s; }
+.sm-sw input:checked + i { background: #2563eb; }
+.sm-sw input:checked + i::after { left: 19px; }
+.sm-sw input:focus-visible + i { outline: 2px solid #93c5fd; outline-offset: 2px; }
