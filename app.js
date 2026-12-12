@@ -809,7 +809,7 @@
     return `<div class="yt-pill ${k}-pill ${y.unlocked ? 'open' : ''}" id="${k}-pill" data-k="${y.on}:${y.unlocked}:${study}"><span class="${k === 'yt' ? 'yt-play' : 'cl-logo'}">${k === 'yt' ? '' : '✻'}</span><span class="yt-txt"><b>${B.name} blocker</b><small id="${k}-sub">${blkSub(k)}</small></span><button class="yt-sw ${y.on && !y.unlocked ? 'on' : ''}" data-action="blk-toggle" data-k="${k}" role="switch" aria-checked="${y.on && !y.unlocked}" aria-label="${B.name} blocker"></button></div>`;
   }
   const ytPillHtml = () => `<div class="blk-pills" id="blk-pills">${blkPillHtml('yt')}</div>`; // only YouTube sits on the timer card
-  const EXT_LATEST = '1.6'; // the version of the extension zip that ships next to the app
+  const EXT_LATEST = '1.7'; // the version of the extension zip that ships next to the app
   const extInstalled = () => { try { const e = JSON.parse(localStorage.getItem('studytracker-ext') || 'null'); return e && e.v && Date.now() - (e.at || 0) < 30000 ? String(e.v) : ''; } catch (x) { return ''; } };
   const verNum = (v) => String(v).split('.').map((n) => parseInt(n, 10) || 0);
   const verOlder = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); } return false; };
@@ -828,6 +828,14 @@
   }
   // using a Rest day (bought or from loot) opens YouTube for 24 hours
   let ytRestAt = 0;
+  // v143: the extension can charge the block-page unlock itself through the Gist, so it needs a recent points balance
+  let ytBalAt = 0;
+  function ytBalSync() {
+    const now = Date.now(); if (now - ytBalAt < 60000 || !(data.settings.yt && data.settings.yt.on)) return; ytBalAt = now;
+    const p = computePoints(), o = data.settings.ytBal || {};
+    if (o.a === p.A && (o.d || 0) === (p.debt || 0) && now - (o.at || 0) < 600000) return;
+    data.settings.ytBal = { a: p.A, d: p.debt || 0, at: now }; persist(true);
+  }
   function ytRestSync() {
     const now = Date.now(); if (now - ytRestAt < 5000) return; ytRestAt = now;
     const y = data.settings.yt || {}, seen = y.restSeen || '';
@@ -860,7 +868,7 @@
     try { localStorage.setItem('studytracker-focus', JSON.stringify({ on, at: now, topic, chain, yt: blkPub('yt'), cl: blkPub('cl') })); } catch (e) { /* private mode */ }
   }
   function tick() {
-    ytRestSync(); ytBuyPoll(); focusPublish(); ytTick();
+    ytRestSync(); ytBalSync(); ytBuyPoll(); focusPublish(); ytTick();
     const t = data && data.timer;
     const mini = $('#mini');
     const nowMs = Date.now();
@@ -1433,10 +1441,11 @@
         <span class="sm-ic">${withIcon && x.id ? stIcon(catIconKey(cat(x.id)), 18) : '<i></i>'}</span>
         <div><b>${short(x.sec)}</b><span class="nm" title="${esc(x.name)}">${esc(x.name)}</span><span class="mt">${total ? Math.round(x.sec / total * 100) : 0}%${x.tp && x.tp.length ? ` · ${esc(x.tp.slice(0, 3).join(', '))}${x.tp.length > 3 ? ` +${x.tp.length - 3}` : ''}` : ''}${x.n ? ` · ${x.n} ${x.n === 1 ? 'session' : 'sessions'}` : ''}</span></div></div>`).join('');
   }
-  function summaryCard(d) {
+  function summaryCard(d0) {
     const sm = ui.sum = ui.sum || { tab: 'type', period: 'day' };
+    const d = sm.period === 'shift' && d0 === todayStr() && new Date().getHours() >= SHIFT_H ? addDays(d0, 1) : d0; // the night view moves on at 8 am, when the new night starts
     if (!SUM_TABS.some(([k]) => k === sm.tab)) sm.tab = 'type';
-    const [a, b] = sumRange(d, sm.period), sd = sumDataP(d, sm.period), dl = sm.period === 'day' || sm.period === 'shift', today = todayStr(), isToday = d === today;
+    const [a, b] = sumRange(d, sm.period), sd = sumDataP(d, sm.period), dl = sm.period === 'day' || sm.period === 'shift', today = todayStr(), isToday = d0 === today;
     const tab = sm.tab, goal = data.settings.dailyGoalMin * 60;
     const when = sm.period === 'shift' ? (isToday ? 'this night' : `the night ending ${fmtShort(d)}`) : dl ? (isToday ? 'today' : fmtShort(d)) : sm.period === 'week' ? (weekStart(today) === a ? 'this week' : `week of ${fmtShort(a)}`) : (today.slice(0, 7) === a.slice(0, 7) ? 'this month' : parseYmd(a).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }));
     const slicesAll = donutSlices(sd.sess, { gapBreak: sd.gapBreak }, tab === 'subject' ? 'subject' : tab === 'topic' ? 'topic' : 'type', true); // non-syllabus time shows unless the Hide switch removed it from sd.sess
@@ -1595,6 +1604,7 @@
     const groups = new Map();
     list.filter((s) => (incOther ? isWork(s) : skind(s) === 'study')).forEach((s) => {
       const t = tmap.get(s.topic.toLowerCase()), sub = t && t.subjectId ? smap.get(t.subjectId) : null;
+      if (sub && /^routine$/i.test(sub.name.trim())) return; // daily stuff (meals, shower...) is not study, so the Routine subject never shows here
       const key = sub ? sub.id : '_none';
       const g = groups.get(key) || { id: key, name: sub ? sub.name : 'No subject', color: sub ? sub.color : '#cbd5e1', sec: 0, topics: new Map() };
       const k = s.topic.toLowerCase(), e = g.topics.get(k) || { name: s.topic, sec: 0 };
@@ -2605,8 +2615,10 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 142, APP_DATE = '11 Dec 2026';
+  const APP_VERSION = 144, APP_DATE = '13 Dec 2026';
   const CHANGELOG = [
+    [144, '13 Dec', 'Summary: the Night view now switches to the new night at 8 am (it used to wait for midnight), and the Routine subject (meals, shower…) no longer shows in the Subject view.'],
+    [143, '13 Dec', 'YouTube block page: the Unlock button now works without the app open (extension v1.7). It pays through your Gist using the GitHub token saved in the extension options, so it works when the app is in another browser. The app keeps your points balance up to date for it.'],
     [142, '12 Dec', 'Website blocker card: a button downloads the latest Study Tracker Focus extension (v1.6) straight from the app, and the card shows which extension version is installed (needs extension v1.6 to report it) and whether an update is available.'],
     [141, '12 Dec', 'Fix: the YouTube and Claude blocker switches (and their unlock timers) no longer turn themselves off. Another device saving any other setting used to overwrite them when syncing. Update every device (phone too) to this version.'],
     [140, '12 Dec', 'New Clean round bonus (+5): finish a full 60-minute round without pausing the timer. A round that includes any paused session is not clean. The points are in Points settings (0 = off).'],
