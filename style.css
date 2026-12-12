@@ -1436,3 +1436,9 @@ html:has(body.focus-lock), body.focus-lock, body.focus-lock #main { overflow: hi
 /* v134 website blocker card */
 .blk-rows { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 10px; margin-top: 10px; }
 .blk-rows .yt-pill { box-shadow: none; }
+
+/* v139 no blocker pill on the phone timer card */
+@media (max-width: 860px) { .startcard .blk-pills { display: none; } }
+
+/* v142 extension download button */
+.ext-dl { text-decoration: none; margin-left: auto; margin-right: 26px; white-space: nowrap; }

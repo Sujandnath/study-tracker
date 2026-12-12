@@ -282,7 +282,13 @@
     }
     // the running timer is shared: the most recent start/pause/stop wins
     if ((inc.timerUpdatedAt || 0) > (out.timerUpdatedAt || 0)) { out.timer = inc.timer || null; out.timerUpdatedAt = inc.timerUpdatedAt; }
-    if ((inc.settings.updatedAt || 0) > (out.settings.updatedAt || 0)) out.settings = inc.settings;
+    { // v141: the YouTube and Claude blocker states are merged on their own, so another device saving some other setting can no longer switch them off
+      const pick = (k) => { const a = out.settings[k], b = inc.settings[k]; return ((b && b.at) || 0) > ((a && a.at) || 0) ? b : (a || b); };
+      const yt = pick('yt'), cl = pick('cl'), fy = out.settings.ytRewards || inc.settings.ytRewards, fc = out.settings.clRewards || inc.settings.clRewards;
+      if ((inc.settings.updatedAt || 0) > (out.settings.updatedAt || 0)) out.settings = inc.settings;
+      if (yt) out.settings.yt = yt; if (cl) out.settings.cl = cl;
+      if (fy) out.settings.ytRewards = fy; if (fc) out.settings.clRewards = fc;
+    }
     return out;
   }
 
@@ -410,7 +416,18 @@
     </div>`;
   }
 
+  // each blocker state carries the time of its last change (.at); a change made here is stamped when it is saved
+  const blkSeen = {};
+  function blkStamp() {
+    ['yt', 'cl'].forEach((k) => {
+      const o = data && data.settings && data.settings[k]; if (!o) return;
+      const j = JSON.stringify({ on: !!o.on, until: o.until || 0, restSeen: o.restSeen || '' }), sn = blkSeen[k];
+      if (!sn || sn.at !== (o.at || 0)) { blkSeen[k] = { j, at: o.at || 0 }; return; } // first look, or a merge brought in another device's value
+      if (sn.j !== j) { o.at = Date.now(); blkSeen[k] = { j, at: o.at }; }
+    });
+  }
   function persist(immediate) {
+    blkStamp();
     skReset();
     histCapture();
     clearTimeout(saveTimer);
@@ -792,9 +809,15 @@
     return `<div class="yt-pill ${k}-pill ${y.unlocked ? 'open' : ''}" id="${k}-pill" data-k="${y.on}:${y.unlocked}:${study}"><span class="${k === 'yt' ? 'yt-play' : 'cl-logo'}">${k === 'yt' ? '' : '✻'}</span><span class="yt-txt"><b>${B.name} blocker</b><small id="${k}-sub">${blkSub(k)}</small></span><button class="yt-sw ${y.on && !y.unlocked ? 'on' : ''}" data-action="blk-toggle" data-k="${k}" role="switch" aria-checked="${y.on && !y.unlocked}" aria-label="${B.name} blocker"></button></div>`;
   }
   const ytPillHtml = () => `<div class="blk-pills" id="blk-pills">${blkPillHtml('yt')}</div>`; // only YouTube sits on the timer card
-  const blkCardHtml = () => `<div class="card"><h2>Website blocker <small>needs the Study Tracker Focus extension</small></h2>
+  const EXT_LATEST = '1.6'; // the version of the extension zip that ships next to the app
+  const extInstalled = () => { try { const e = JSON.parse(localStorage.getItem('studytracker-ext') || 'null'); return e && e.v && Date.now() - (e.at || 0) < 30000 ? String(e.v) : ''; } catch (x) { return ''; } };
+  const verNum = (v) => String(v).split('.').map((n) => parseInt(n, 10) || 0);
+  const verOlder = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); } return false; };
+  const extStatus = () => { const iv = extInstalled(); return iv ? (verOlder(iv, EXT_LATEST) ? `Installed: v${iv} · <b>update available</b> (v${EXT_LATEST})` : `Installed: v${iv} · up to date`) : `Latest: v${EXT_LATEST}. If you have not installed it yet, download it, unzip it and load the folder in your browser's extensions page (Developer mode → Load unpacked).`; };
+  const blkCardHtml = () => `<div class="card"><h2>Website blocker <small>needs the Study Tracker Focus extension</small><a class="btn sm primary ext-dl" href="StudyTracker-Focus-extension.zip" download="StudyTracker-Focus-extension.zip" title="Download the latest extension (v${EXT_LATEST})">⬇ Extension v${EXT_LATEST}</a></h2>
       <div class="blk-rows">${blkPillHtml('yt')}${blkPillHtml('cl')}</div>
-      <div class="note" style="margin-top:10px">Switch on to block a site at any time. Tap the switch while it is blocked to pay for a timed unlock, or buy an unlock in the Shop. YouTube stays open while a study timer runs; Claude does not (change that in Points settings).</div></div>`;
+      <div class="note" style="margin-top:10px" id="ext-status">${extStatus()}</div>
+      <div class="note" style="margin-top:6px">Switch on to block a site at any time. Tap the switch while it is blocked to pay for a timed unlock, or buy an unlock in the Shop. YouTube stays open while a study timer runs; Claude does not (change that in Points settings).</div></div>`;
   function ytTick() {
     ['yt', 'cl'].forEach((k) => {
       const el = $('#' + k + '-pill'); if (!el) return;
@@ -2582,8 +2605,12 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 138, APP_DATE = '11 Dec 2026';
+  const APP_VERSION = 142, APP_DATE = '11 Dec 2026';
   const CHANGELOG = [
+    [142, '12 Dec', 'Website blocker card: a button downloads the latest Study Tracker Focus extension (v1.6) straight from the app, and the card shows which extension version is installed (needs extension v1.6 to report it) and whether an update is available.'],
+    [141, '12 Dec', 'Fix: the YouTube and Claude blocker switches (and their unlock timers) no longer turn themselves off. Another device saving any other setting used to overwrite them when syncing. Update every device (phone too) to this version.'],
+    [140, '12 Dec', 'New Clean round bonus (+5): finish a full 60-minute round without pausing the timer. A round that includes any paused session is not clean. The points are in Points settings (0 = off).'],
+    [139, '12 Dec', 'On the phone the YouTube blocker pill no longer shows on the start card (it only works with the PC extension). The Website blocker card on the Rewards page is unchanged.'],
     [138, '12 Dec', 'New bonus for night shifts: Held out till morning (+15). Log a sleep of 4+ hours that starts between 8 am and 2 pm, with no sleep earlier that night. It also shows in Today\'s earners. Points, window and minimum sleep are in Points settings.'],
     [137, '12 Dec', 'YouTube block page (needs extension v1.5): it now says "YouTube blocked" with lines about YouTube being the biggest time waster, and has a button to unlock YouTube for 30 minutes at 25% of the normal price, paid straight from your points (needs a Study Tracker tab open). The percent is in Points settings.'],
     [136, '12 Dec', 'Summary, Subject view: the No subject card now lists the topics inside it (e.g. "· Novel, quadratic"), so you can find them and put them under a subject.'],
@@ -2744,6 +2771,7 @@
       ${sec('Sleep', [
         `Logging sleep earns <b>+${v.sleep}</b>.`,
         ...(v.tenMin > 0 ? [`<b>Just 10 minutes:</b> the <b>⚡ Just 10 minutes</b> button on the start card starts a study timer with no pressure: stop any time and nothing is lost. Reaching 10 minutes earns <b>+${v.tenMin}</b> (up to ${v.tenMax} times a day). After that it is a normal study session.`] : []),
+        ...(v.cleanBonus > 0 ? [`<b>Clean round:</b> a full 60-minute round with no pause earns <b>+${v.cleanBonus}</b>. If any session that fed the round was paused, the round is not clean.`] : []),
         ...(v.heldBonus > 0 ? [`<b>Held out till morning (night shift):</b> log a sleep of at least <b>${v.heldMinH} hours</b> that starts between <b>${clock12(v.heldFrom)}</b> and <b>${clock12(v.heldTo)}</b>, with no other sleep that night, and earn <b>+${v.heldBonus}</b> once a day. Falling asleep earlier means no bonus, with no penalty.`] : []),
         ...(v.bedBonus > 0 ? [`<b>Early bedtime:</b> a sleep entry that starts between 6 pm and <b>${clock12(v.bedBy)}</b> and lasts at least <b>${v.bedMinH} hours</b> earns another <b>+${v.bedBonus}</b>, once a day. A later bedtime earns nothing extra, and there is no penalty for it.`] : [])])}
       ${sec('Pauses', [
@@ -4088,13 +4116,13 @@
   };
   const bedEarly = (s, v) => { if (skind(s) !== 'sleep' || s.seconds < v.bedMinH * 3600) return false; const t = new Date(s.start), tod = t.getHours() * 60 + t.getMinutes(); return tod >= 1080 || tod < v.bedBy; };
   const PAUSE_FEE_FROM = Date.UTC(2026, 10, 26, 23, 0); // 04:30 IST on 27 Nov 2026: pauses before the fee existed stay free
-  const PT_DEFAULTS = { msR4: 0, msR6: 0, msR8: 0, bigR4: 0.5, bigR6: 1, bigR8: 2, recBonus: 25, tenMin: 5, tenMax: 3, bedBonus: 15, bedBy: 30, bedMinH: 5, heldBonus: 15, heldFrom: 480, heldTo: 840, heldMinH: 4, pauseFee: 5, ytPrice5: 15, ytPrice15: 30, ytPrice: 50, ytMin: 30, ytPagePct: 25, clPrice: 40, clMin: 15, claudeStudy: 0, study30: 10, workout30: 10, workoutMax: 3, moveMin: 20, move: 40, missMove: 10, activeBrk: 5, activeMax: 3, fuel: 5, goal: 50, stretchMin: 540, stretch: 100, plan: 15, loanFee: 25, loanMax: 1500, loanShare: 50, planWindow: 60, earlyFloor: 50, blockH: 30, blockM: 20, blockL: 10, roundBase: 10, roundStep: 5, roundCap: 40, restorePct: 100, restoreMax: 0, restoreStep: 0, routineCap: 10, subjDay: 30, subjMin: 20, missSubject: 5, checkin: 5, journal: 5, sleep: 5, streak3: 20, streak7: 50, streak30: 150, allSubjects: 50, missGoal: 20, missBlock: 10, cap: 30, meditate30: 10, meditateMax: 2, earlyStart: 15, earlyWin: 60, wakeSteady: 10, wakeWin: 30, revise: 10, weak: 15, weakMin: 30, noMiss: 25, boss: 300, weekGoalH: 20, perfectWeek: 100, improve: 30, comeback: 20, comebackMin: 60, streak14: 30, mile50: 50, mile100: 100, mile250: 250, weekReview: 15, mock: 30, mockBeat: 15, discPct: 30 };
+  const PT_DEFAULTS = { msR4: 0, msR6: 0, msR8: 0, bigR4: 0.5, bigR6: 1, bigR8: 2, recBonus: 25, tenMin: 5, tenMax: 3, bedBonus: 15, bedBy: 30, bedMinH: 5, heldBonus: 15, heldFrom: 480, heldTo: 840, heldMinH: 4, pauseFee: 5, cleanBonus: 5, ytPrice5: 15, ytPrice15: 30, ytPrice: 50, ytMin: 30, ytPagePct: 25, clPrice: 40, clMin: 15, claudeStudy: 0, study30: 10, workout30: 10, workoutMax: 3, moveMin: 20, move: 40, missMove: 10, activeBrk: 5, activeMax: 3, fuel: 5, goal: 50, stretchMin: 540, stretch: 100, plan: 15, loanFee: 25, loanMax: 1500, loanShare: 50, planWindow: 60, earlyFloor: 50, blockH: 30, blockM: 20, blockL: 10, roundBase: 10, roundStep: 5, roundCap: 40, restorePct: 100, restoreMax: 0, restoreStep: 0, routineCap: 10, subjDay: 30, subjMin: 20, missSubject: 5, checkin: 5, journal: 5, sleep: 5, streak3: 20, streak7: 50, streak30: 150, allSubjects: 50, missGoal: 20, missBlock: 10, cap: 30, meditate30: 10, meditateMax: 2, earlyStart: 15, earlyWin: 60, wakeSteady: 10, wakeWin: 30, revise: 10, weak: 15, weakMin: 30, noMiss: 25, boss: 300, weekGoalH: 20, perfectWeek: 100, improve: 30, comeback: 20, comebackMin: 60, streak14: 30, mile50: 50, mile100: 100, mile250: 250, weekReview: 15, mock: 30, mockBeat: 15, discPct: 30 };
   const PT_LABELS = [
     ['study30', 'Study, per 30 minutes (paid per minute)'], ['workout30', 'Workout, per 30 minutes (paid per minute)'], ['workoutMax', 'Workout: most 30-minute blocks counted per day'], ['moveMin', 'Move goal: minutes of workout in a day'], ['move', 'Move goal reached (workout)'], ['missMove', 'Move goal missed, no workout: penalty (not on rest days)'], ['activeBrk', 'Active break (8+ minutes of workout in a focus-round break): reward'], ['activeMax', 'Active break (workout): most counted per day'], ['fuel', 'Fuel bonus: percent extra on study-minute points on workout days (Move goal reached)'], ['meditate30', 'Meditation, per 30 minutes (paid per minute)'], ['meditateMax', 'Meditation: most 30-minute blocks counted per day'], ['goal', 'Daily goal reached'], ['stretchMin', 'Stretch goal (minutes of study)'], ['stretch', 'Stretch goal reached (bonus on top)'], ['plan', 'Planned the day early'], ['planWindow', 'Plan within this many minutes of waking'], ['earlyFloor', 'Finish a block early: minimum % of the planned time'], ['loanFee', 'Loan fee (%, charged up front)'], ['loanMax', 'Loan: maximum amount'], ['loanShare', 'Loan auto-repay share of daily earnings (%)'],
     ['blockM', 'Study block done: reward per hour of block length (30 min pays half, max 3 hours)'], ['routineCap', 'Routine logging (meals, shower…): maximum points per day'], ['roundBase', 'Focus round 2 reward (1h of study, then a break and back in 15 min)'], ['roundStep', 'Focus rounds: extra for each round after'], ['roundCap', 'Focus rounds: maximum reward'], ['subjDay', 'Every subject studied today: reward'], ['subjMin', 'Minutes of study per subject to count today'], ['missSubject', 'Subject skipped today: penalty each'],
     ['msR4', 'Chain loot, Round 4: bonus points (0 = prize only)'], ['msR6', 'Chain loot, Round 6: bonus points (0 = prize only)'], ['msR8', 'Chain loot, Round 8 and every 2 rounds after (10, 12, 14…): bonus points (0 = prize only)'], ['bigR4', 'Chain prize at Round 4: total chance (%) of a 1,999+ point reward'], ['bigR6', 'Chain prize at Round 6: total chance (%) of a 1,999+ point reward'], ['bigR8', 'Chain prize at Round 8 and after: total chance (%) of a 1,999+ point reward'], ['recBonus', 'New personal-best chain bonus'], ['tenMin', 'Just 10 minutes: bonus for reaching 10 minutes (0 = off)'], ['tenMax', 'Just 10 minutes: most bonuses per day'], ['checkin', 'Evening check-in'], ['journal', 'Journal entry'], ['sleep', 'Sleep logged'], ['bedBonus', 'Early bedtime bonus (a sleep entry that starts before the cutoff; 0 = off)'], ['bedBy', 'Early bedtime cutoff, in minutes after midnight (30 = 12:30 am)'], ['bedMinH', 'Early bedtime: least hours of sleep that count'], ['heldBonus', 'Held out till morning (night shift): bonus when your sleep starts in the morning window and you did not sleep earlier that night (0 = off)'], ['heldFrom', 'Held out till morning: window opens, in minutes after midnight (480 = 8 am)'], ['heldTo', 'Held out till morning: window closes, in minutes after midnight (840 = 2 pm)'], ['heldMinH', 'Held out till morning: least hours of sleep that count'],
     ['streak3', '3-day streak'], ['streak7', '7-day streak'], ['streak30', '30-day streak'], ['allSubjects', 'Every subject studied in a week'],
-    ['missGoal', 'Missed goal: maximum penalty'], ['missBlock', 'Missed study block'], ['cap', 'Daily penalty cap'], ['restoreMax', 'Chain restores allowed per day (0 = no limit)'], ['restoreStep', 'Chain restore: price increase for each extra restore the same day, in % (0 = same price every time)'], ['restorePct', 'Chain restore price: % of the next round\'s reward (100 = the same, 50 = half, 0 = free)'], ['pauseFee', 'Pause fee: points per paused minute (study timer, from the 1st full minute; 0 = off)'], ['ytPrice5', 'YouTube unlock reward, 5 minutes: price'], ['ytPrice15', 'YouTube unlock reward, 15 minutes: price'], ['ytPrice', 'YouTube unlock (switch and 30-minute reward): price (0 = free)'], ['ytPagePct', 'YouTube block page: unlock price as a percent of the normal price (needs the extension and a Study Tracker tab)'], ['clPrice', 'Claude blocker: points to unlock it (switch and 15-minute reward; 0 = free)'], ['clMin', 'Claude blocker: minutes it stays unlocked (switch)'], ['claudeStudy', 'Claude blocker: stay open while a study timer runs (1 = yes, 0 = no)'], ['ytMin', 'YouTube blocker: minutes it stays unlocked before it blocks itself again'],
+    ['missGoal', 'Missed goal: maximum penalty'], ['missBlock', 'Missed study block'], ['cap', 'Daily penalty cap'], ['restoreMax', 'Chain restores allowed per day (0 = no limit)'], ['restoreStep', 'Chain restore: price increase for each extra restore the same day, in % (0 = same price every time)'], ['restorePct', 'Chain restore price: % of the next round\'s reward (100 = the same, 50 = half, 0 = free)'], ['pauseFee', 'Pause fee: points per paused minute (study timer, from the 1st full minute; 0 = off)'], ['cleanBonus', 'Clean round: bonus for a full 60-minute round with no pause (0 = off)'], ['ytPrice5', 'YouTube unlock reward, 5 minutes: price'], ['ytPrice15', 'YouTube unlock reward, 15 minutes: price'], ['ytPrice', 'YouTube unlock (switch and 30-minute reward): price (0 = free)'], ['ytPagePct', 'YouTube block page: unlock price as a percent of the normal price (needs the extension and a Study Tracker tab)'], ['clPrice', 'Claude blocker: points to unlock it (switch and 15-minute reward; 0 = free)'], ['clMin', 'Claude blocker: minutes it stays unlocked (switch)'], ['claudeStudy', 'Claude blocker: stay open while a study timer runs (1 = yes, 0 = no)'], ['ytMin', 'YouTube blocker: minutes it stays unlocked before it blocks itself again'],
     ['earlyStart', 'Early start: first study within the window after waking'], ['earlyWin', 'Early start window (minutes after waking)'],
     ['wakeSteady', 'Steady wake time (within the window of your usual week)'], ['wakeWin', 'Steady wake window (minutes)'],
     ['revise', 'Revision: study a topic last covered 3+ days ago (10+ min)'], 
@@ -4550,6 +4578,7 @@
         if (subs.every((s) => covered.has(s.id))) add('Every subject studied this week', v.allSubjects, 'earn');
       }
       if (v.routineCap > 0) { let room = v.routineCap; routineInfo(list, isToday ? tm : null).forEach((r) => { const p = Math.min(room, r.n * r.c.earn.pts); if (p > 0) { add(`Routine: ${r.c.name}${r.n > 1 ? ' ×' + r.n : ''}`, p, 'earn'); room -= p; } }); }
+      if (v.cleanBonus > 0) (roundsOfDay(d, list, isToday ? tm : null).cleans || []).forEach((c) => add(`Clean round ${c.k} (no pauses)`, v.cleanBonus, 'earn'));
       if (v.roundBase > 0) roundsOfDay(d, list, isToday ? tm : null).events.forEach((e) => {
         add(`Focus round ${e.k}${e.last ? ' (last round)' : ' done'}`, e.pts, 'earn');
         if (isMs(e.k) && !e.last && e.t >= (data.settings.chainPrizeSince || Infinity) && v['msR' + msKey(e.k)] > 0) add(`Chain loot: Round ${e.k}`, v['msR' + msKey(e.k)], 'earn');
@@ -5311,8 +5340,8 @@
   }
   function roundsOfBank(sessList, tmLive, opts) {
     const day = opts && opts.day; // v106: a carried chain is worked out over several days, but only this day's rewards and log rows are kept
-    const it = sessList.filter((s) => kindOf(s.type) === 'study' && s.seconds >= 60).map((s) => ({ st: s.start, sec: s.seconds, en: s.start + (s.seconds + (s.pausedSec || 0)) * 1000, last: !!s.lastRound, eb: !!s.emBefore, d: s.date }));
-    if (tmLive && kindOf(tmLive.type) === 'study') it.push({ st: tmLive.startWall, sec: Math.round(elapsedMs(tmLive) / 1000), en: Date.now(), last: !!tmLive.lastRound, eb: !!tmLive.emBefore, d: todayStr() });
+    const it = sessList.filter((s) => kindOf(s.type) === 'study' && s.seconds >= 60).map((s) => ({ st: s.start, sec: s.seconds, en: s.start + (s.seconds + (s.pausedSec || 0)) * 1000, last: !!s.lastRound, eb: !!s.emBefore, d: s.date, pz: (s.pausedSec || 0) > 0 || (s.pauses || 0) > 0 }));
+    if (tmLive && kindOf(tmLive.type) === 'study') it.push({ st: tmLive.startWall, sec: Math.round(elapsedMs(tmLive) / 1000), en: Date.now(), last: !!tmLive.lastRound, eb: !!tmLive.emBefore, d: todayStr(), pz: (tmLive.pauseSec || 0) > 0 || (tmLive.pauseN || 0) > 0 || !!tmLive.pausedAt });
     it.sort((a, b) => a.st - b.st);
     // the same minutes can never count twice: a session (or a copy of the running timer) that overlaps an earlier one only counts for the part after it
     for (let i = 1, end = it.length ? it[0].en : 0; i < it.length; i++) {
@@ -5357,7 +5386,8 @@
     }
     let cv0 = null, parts = [], k = 1, acc = 0, last = null, closed = null, emN = 0, maxK = 1, doneN = 0, bank = 0, rstart = null; const events = [], log = [];
     const rowRound = (how, pts, en) => log.push({ t: 'round', ms: en === undefined ? last : en, k, st: rstart !== null ? rstart : last, en: en === undefined ? last : en, min: acc, how, pts: pts === undefined ? roundPts(k) : pts });
-    const reset = () => { k = 1; acc = 0; bank = 0; emN = 0; parts = []; rstart = null; };
+    const cleans = []; let dirty = false; // v140: a round with no pause in it
+    const reset = () => { k = 1; acc = 0; bank = 0; emN = 0; parts = []; rstart = null; dirty = false; };
     it.forEach((x) => {
       closed = null;
       if (last !== null) {
@@ -5380,6 +5410,7 @@
       }
       maxK = Math.max(maxK, k);
       if (rstart === null) rstart = x.st;
+      if (x.pz) dirty = true;
       last = last === null ? x.en : Math.max(last, x.en); parts.push({ st: x.st, sec: x.sec, eb: x.eb });
       let left = x.sec; // minutes flow into the current round and spill into the next one
       const scale = x.sec > 0 ? (x.en - x.st) / (x.sec * 1000) : 1;
@@ -5387,12 +5418,13 @@
         left -= ROUND_SEC - acc; acc = ROUND_SEC; const p = roundPts(k);
         const endMs = Math.min(x.en, Math.round(x.st + (x.sec - left) * 1000 * scale));
         if (p && !(day && x.d <= CARRY_AFTER)) events.push({ k, pts: p, t: endMs });
-        rowRound('done', undefined, endMs); doneN++; bank = Math.min(BANK_MAX, bank + BANK_PER); k++; acc = 0; parts = []; rstart = endMs; maxK = Math.max(maxK, k);
+        if (!dirty && !(day && x.d <= CARRY_AFTER)) cleans.push({ k, t: endMs });
+        rowRound('done', undefined, endMs); doneN++; bank = Math.min(BANK_MAX, bank + BANK_PER); k++; acc = 0; parts = []; rstart = endMs; maxK = Math.max(maxK, k); dirty = left > 0 && !!x.pz;
       }
       acc += left;
       if (x.last && acc >= ROUND_SEC / 2) { // last round: at least half an hour of it, topic finished. Pays in proportion to the time
         const p = Math.round(roundPts(k) * Math.min(1, acc / ROUND_SEC)); if (p && !(day && x.d <= CARRY_AFTER)) events.push({ k, pts: p, last: true, t: last });
-        if (cbAt(last)) { rowRound('last', p); k++; acc = 0; parts = []; rstart = null; bank = Math.min(BANK_MAX, bank + BANK_PER); }
+        if (cbAt(last)) { rowRound('last', p); k++; acc = 0; parts = []; rstart = null; dirty = false; bank = Math.min(BANK_MAX, bank + BANK_PER); }
         else { closed = { k, pts: p, sec: acc }; rowRound('last', p); reset(); }
       }
     });
@@ -5419,7 +5451,7 @@
       }
     }
     if (day) { const on = (ms) => ms === undefined || ymd(new Date(ms)) === day; for (let i = log.length - 1; i >= 0; i--) if (!on(log[i].ms)) log.splice(i, 1); for (let i = events.length - 1; i >= 0; i--) if (!on(events[i].t)) events.splice(i, 1); }
-    return { k, acc, events, parts, log, maxK, doneN, paid: false, lastEn: last, late, done: false, closed, emUsed: emN >= ROUND_EM_N, emN, emSec, emActive: !!(tmLive && tmLive.emergency), bank, bankLeft, allow: allowSec(bank), bankOn: true, safeAt };
+    return { k, acc, events, cleans, parts, log, maxK, doneN, paid: false, lastEn: last, late, done: false, closed, emUsed: emN >= ROUND_EM_N, emN, emSec, emActive: !!(tmLive && tmLive.emergency), bank, bankLeft, allow: allowSec(bank), bankOn: true, safeAt };
   }
   // routine logging: small rewards for categories that have "earn" set (meals, shower...), capped per day
   function routineInfo(sessList, tmLive) {
