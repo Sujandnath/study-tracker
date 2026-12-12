@@ -1411,7 +1411,7 @@ html:has(body.focus-lock), body.focus-lock, body.focus-lock #main { overflow: hi
 .sm-sw input:focus-visible + i { outline: 2px solid #93c5fd; outline-offset: 2px; }
 
 /* v128 YouTube blocker pill */
-.yt-pill { float: right; margin: 0 0 8px 12px; display: flex; align-items: center; gap: 10px; background: var(--card, #fff); border: 1px solid #e5e5e5; border-radius: 14px; padding: 9px 13px; box-shadow: 0 2px 8px rgba(0,0,0,.06); z-index: 2; }
+.yt-pill { display: flex; align-items: center; gap: 10px; background: var(--card, #fff); border: 1px solid #e5e5e5; border-radius: 14px; padding: 9px 13px; box-shadow: 0 2px 8px rgba(0,0,0,.06); z-index: 2; }
 .yt-play { width: 32px; height: 22px; background: #f00; border-radius: 7px; position: relative; flex: none; }
 .yt-play:after { content: ""; position: absolute; left: 13px; top: 6px; border-left: 9px solid #fff; border-top: 5px solid transparent; border-bottom: 5px solid transparent; }
 .yt-txt { display: flex; flex-direction: column; line-height: 1.25; }
@@ -1421,4 +1421,18 @@ html:has(body.focus-lock), body.focus-lock, body.focus-lock #main { overflow: hi
 .yt-sw { width: 44px; height: 25px; border-radius: 13px; border: 0; background: #b9b9b9; position: relative; cursor: pointer; flex: none; transition: background .2s; padding: 0; }
 .yt-sw:after { content: ""; position: absolute; left: 3px; top: 3px; width: 19px; height: 19px; border-radius: 50%; background: #fff; transition: left .2s; }
 .yt-sw.on { background: #f00; } .yt-sw.on:after { left: 22px; }
-@media (max-width: 640px) { .yt-pill { float: none; margin: 0 0 12px; } }
+
+/* v131 journal note delete */
+.jr-nd { position: absolute; z-index: 3; border: 1px solid #fecaca; background: #fff; color: #dc2626; border-radius: 8px; font-size: 11.5px; font-weight: 600; font-family: inherit; padding: 2px 9px; cursor: pointer; line-height: 1.5; }
+.jr-nd:hover { background: #fef2f2; }
+
+/* v133 two blocker pills */
+.blk-pills { float: right; margin: 0 0 8px 12px; display: flex; flex-direction: column; gap: 8px; }
+.cl-logo { width: 32px; height: 22px; border-radius: 7px; background: #d97757; color: #fff; font-size: 14px; line-height: 22px; text-align: center; flex: none; }
+.cl-pill .yt-sw.on { background: #d97757; }
+.cl-pill.open { border-color: #f1c9bb; }
+@media (max-width: 640px) { .blk-pills { float: none; margin: 0 0 12px; } }
+
+/* v134 website blocker card */
+.blk-rows { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 10px; margin-top: 10px; }
+.blk-rows .yt-pill { box-shadow: none; }

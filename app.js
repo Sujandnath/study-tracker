@@ -756,48 +756,70 @@
   }
   // v123: tells the optional "Study Tracker Focus" browser extension whether a study timer is running (it blocks distracting sites only then)
   let focusPub = { on: null, at: 0, topic: '' };
-  // v128: YouTube blocker. settings.yt = { on, until }: blocking is on when the switch is on and no paid unlock is running. The extension also lets YouTube through while a study timer runs.
-  const ytRaw = () => { const y = (data && data.settings && data.settings.yt) || {}; return { on: !!y.on, until: +y.until || 0 }; };
-  const ytInfo = () => { const y = ytRaw(), left = y.until - Date.now(); return { on: y.on, unlocked: y.on && left > 0, left: Math.max(0, left), until: y.until }; };
-  const ytPub = () => { const y = ytRaw(); return { on: y.on, until: y.until }; };
-  const ytKey = () => { const y = ytRaw(); return y.on + ':' + (y.until > Date.now() ? y.until : 0); };
+  // v128/133: site blockers (YouTube, Claude). settings.yt / settings.cl = { on, until }: blocking is on when the switch is on and no paid unlock is running. The extension lets YouTube through while a study timer runs (Claude too, if the Points setting says so).
+  const BLK = { yt: { name: 'YouTube', price: 'ytPrice', min: 'ytMin' }, cl: { name: 'Claude', price: 'clPrice', min: 'clMin' } };
+  const blkRaw = (k) => { const y = (data && data.settings && data.settings[k]) || {}; return { on: !!y.on, until: +y.until || 0 }; };
+  const ytRaw = () => blkRaw('yt');
+  const blkInfo = (k) => { const y = blkRaw(k), left = y.until - Date.now(); return { on: y.on, unlocked: y.on && left > 0, left: Math.max(0, left), until: y.until }; };
+  const blkPub = (k) => { const y = blkRaw(k); return k === 'cl' ? { on: y.on, until: y.until, study: !!ptv().claudeStudy } : { on: y.on, until: y.until }; };
+  const blkKey = () => ['yt', 'cl'].map((k) => { const y = blkRaw(k); return y.on + ':' + (y.until > Date.now() ? y.until : 0); }).join('|') + ':' + (ptv().claudeStudy ? 1 : 0);
   const mmss = (ms) => { const t = Math.ceil(ms / 1000), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), x = t % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
-  function ytPillHtml() {
-    const y = ytInfo(), v = ptv(), study = !!(data.timer && isStudyTimer(data.timer));
-    const sub = !y.on ? 'Off. Turn on to block YouTube' : y.unlocked ? `Unlocked · <b>${mmss(y.left)}</b> left` : study ? 'Open while you study' : `Blocked · unlock ${v.ytPrice} pts · ${v.ytMin} min`;
-    return `<div class="yt-pill ${y.unlocked ? 'open' : ''}" id="yt-pill" data-k="${y.on}:${y.unlocked}:${study}"><span class="yt-play"></span><span class="yt-txt"><b>YouTube blocker</b><small id="yt-sub">${sub}</small></span><button class="yt-sw ${y.on && !y.unlocked ? 'on' : ''}" data-action="yt-toggle" role="switch" aria-checked="${y.on && !y.unlocked}" aria-label="YouTube blocker"></button></div>`;
+  const studyNow = () => !!(data.timer && isStudyTimer(data.timer));
+  function blkSub(k) {
+    const y = blkInfo(k), v = ptv(), study = studyNow(), B = BLK[k];
+    return !y.on ? `Off. Turn on to block ${B.name}` : y.unlocked ? `Unlocked · <b>${mmss(y.left)}</b> left` : study && (k === 'yt' || v.claudeStudy) ? 'Open while you study' : `Blocked · unlock ${v[B.price]} pts · ${v[B.min]} min`;
   }
+  function blkPillHtml(k) {
+    const y = blkInfo(k), B = BLK[k], study = studyNow();
+    return `<div class="yt-pill ${k}-pill ${y.unlocked ? 'open' : ''}" id="${k}-pill" data-k="${y.on}:${y.unlocked}:${study}"><span class="${k === 'yt' ? 'yt-play' : 'cl-logo'}">${k === 'yt' ? '' : '✻'}</span><span class="yt-txt"><b>${B.name} blocker</b><small id="${k}-sub">${blkSub(k)}</small></span><button class="yt-sw ${y.on && !y.unlocked ? 'on' : ''}" data-action="blk-toggle" data-k="${k}" role="switch" aria-checked="${y.on && !y.unlocked}" aria-label="${B.name} blocker"></button></div>`;
+  }
+  const ytPillHtml = () => `<div class="blk-pills" id="blk-pills">${blkPillHtml('yt')}</div>`; // only YouTube sits on the timer card
+  const blkCardHtml = () => `<div class="card"><h2>Website blocker <small>needs the Study Tracker Focus extension</small></h2>
+      <div class="blk-rows">${blkPillHtml('yt')}${blkPillHtml('cl')}</div>
+      <div class="note" style="margin-top:10px">Switch on to block a site at any time. Tap the switch while it is blocked to pay for a timed unlock, or buy an unlock in the Shop. YouTube stays open while a study timer runs; Claude does not (change that in Points settings).</div></div>`;
   function ytTick() {
-    const el = $('#yt-pill'); if (!el) return;
-    const y = ytInfo(), study = !!(data.timer && isStudyTimer(data.timer));
-    if (el.dataset.k !== `${y.on}:${y.unlocked}:${study}`) { el.outerHTML = ytPillHtml(); return; }
-    if (y.unlocked) { const sb = $('#yt-sub'); if (sb) sb.innerHTML = `Unlocked · <b>${mmss(y.left)}</b> left`; }
+    ['yt', 'cl'].forEach((k) => {
+      const el = $('#' + k + '-pill'); if (!el) return;
+      const y = blkInfo(k);
+      if (el.dataset.k !== `${y.on}:${y.unlocked}:${studyNow()}`) { el.outerHTML = blkPillHtml(k); return; }
+      if (y.unlocked) { const sb = $('#' + k + '-sub'); if (sb) sb.innerHTML = blkSub(k); }
+    });
   }
-  function ytToggle() {
-    const y = ytInfo(), v = ptv(); data.settings.yt = data.settings.yt || { on: false, until: 0 };
+  // using a Rest day (bought or from loot) opens YouTube for 24 hours
+  let ytRestAt = 0;
+  function ytRestSync() {
+    const now = Date.now(); if (now - ytRestAt < 5000) return; ytRestAt = now;
+    const y = data.settings.yt || {}, seen = y.restSeen || '';
+    const hit = (data.redemptions || []).filter((x) => !x.deleted && !x.pending && x.special === 'rest' && x.id !== seen && now - (x.updatedAt || 0) < 86400000).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0];
+    if (!hit) return;
+    data.settings.yt = Object.assign({ on: false, until: 0 }, y, { restSeen: hit.id, until: Math.max(+y.until || 0, hit.updatedAt + 86400000) });
+    touch(data.settings); persist(true); render();
+  }
+  function blkToggle(k) {
+    const y = blkInfo(k), v = ptv(), B = BLK[k], price = v[B.price], mins = v[B.min]; data.settings[k] = data.settings[k] || { on: false, until: 0 };
     const done = (msg) => { touch(data.settings); persist(true); render(); if (msg) toast(msg); };
-    if (!y.on) { data.settings.yt.on = true; data.settings.yt.until = 0; done('YouTube is blocked'); return; }
-    if (y.unlocked) { data.settings.yt.until = 0; done('YouTube blocked again'); return; }
-    const pts = computePoints(), A = pts.A;
+    if (!y.on) { data.settings[k].on = true; data.settings[k].until = 0; done(`${B.name} is blocked`); return; }
+    if (y.unlocked) { data.settings[k].until = 0; done(`${B.name} blocked again`); return; }
+    const A = computePoints().A;
     const pay = () => {
-      if (computePoints().A < v.ytPrice) { toast(`You need ${v.ytPrice} points (you have ${computePoints().A})`); return; }
-      if (v.ytPrice > 0) { data.redemptions.push(touch({ id: uid(), rewardId: 'yt', name: `YouTube unlock (${v.ytMin} min)`, cost: v.ytPrice, date: todayStr(), ytUnlock: true })); ptLog(`YouTube unlocked for ${v.ytMin} min (${v.ytPrice} points)`); }
-      data.settings.yt.until = Date.now() + v.ytMin * 60000; done(`YouTube unlocked for ${v.ytMin} min`);
+      if (computePoints().A < price) { toast(`You need ${price} points (you have ${computePoints().A})`); return; }
+      if (price > 0) { data.redemptions.push(touch({ id: uid(), rewardId: k, name: `${B.name} unlock (${mins} min)`, cost: price, date: todayStr(), ytUnlock: true })); ptLog(`${B.name} unlocked for ${mins} min (${price} points)`); }
+      data.settings[k].until = Date.now() + mins * 60000; done(`${B.name} unlocked for ${mins} min`);
     };
-    choiceModal('Unlock YouTube?', `<p style="line-height:1.55">YouTube stays open for <b>${v.ytMin} minutes</b>, then blocks itself again. It costs <b>${v.ytPrice} points</b> (you have ${A}).${A < v.ytPrice ? ' You do not have enough yet.' : ''}</p>`,
-      [{ label: 'Keep it blocked' }].concat(A >= v.ytPrice ? [{ label: `Pay ${v.ytPrice} pts`, cls: 'primary', fn: pay }] : []));
+    choiceModal(`Unlock ${B.name}?`, `<p style="line-height:1.55">${B.name} stays open for <b>${mins} minutes</b>, then blocks itself again. It costs <b>${price} points</b> (you have ${A}).${A < price ? ' You do not have enough yet.' : ''}</p>`,
+      [{ label: 'Keep it blocked' }].concat(A >= price ? [{ label: `Pay ${price} pts`, cls: 'primary', fn: pay }] : []));
   }
   function focusPublish() {
     const t = data && data.timer, on = !!(t && isStudyTimer(t) && !t.pausedAt && !t.roundBreak && !t.emergency), now = Date.now(), topic = on ? (t.topic || '') : '';
-    const yk = ytKey();
+    const yk = blkKey();
     if (on === focusPub.on && topic === focusPub.topic && yk === focusPub.yk && now - focusPub.at < 4000) return;
     focusPub = { on, at: now, topic, yk };
     let chain = null; // v124: the extension's block page shows where your chain is
     if (on) { try { const r = roundNow(), n = nextLootInfo(r); chain = { round: r.k, lootRound: n.k, lootMin: n.mins }; } catch (e) { /* no chain info */ } }
-    try { localStorage.setItem('studytracker-focus', JSON.stringify({ on, at: now, topic, chain, yt: ytPub() })); } catch (e) { /* private mode */ }
+    try { localStorage.setItem('studytracker-focus', JSON.stringify({ on, at: now, topic, chain, yt: blkPub('yt'), cl: blkPub('cl') })); } catch (e) { /* private mode */ }
   }
   function tick() {
-    focusPublish(); ytTick();
+    ytRestSync(); focusPublish(); ytTick();
     const t = data && data.timer;
     const mini = $('#mini');
     const nowMs = Date.now();
@@ -1043,7 +1065,7 @@
   const streakSafe = (d) => isRest(d) || shielded(d);
   const discToken = (d) => redLive().find((r) => r.special === 'disc' && !r.used && r.date === d);
   const waiverToken = () => redLive().find((r) => r.special === 'waiver' && !r.used);
-  const SPECIAL_NAMES = { rest: 'rest day', pass: 'goal pass', shield: 'streak shield', disc: 'goal discount', waiver: 'loan fee waiver' };
+  const SPECIAL_NAMES = { rest: 'rest day', pass: 'goal pass', shield: 'streak shield', disc: 'goal discount', waiver: 'loan fee waiver', yt5: 'YouTube unlock (5 min)', yt15: 'YouTube unlock (15 min)', yt30: 'YouTube unlock (30 min)', cl15: 'Claude unlock (15 min)' };
   const weekStart = (d) => addDays(d, -((parseYmd(d).getDay() + 6) % 7));
   const MOODS = [['😞', 'Rough'], ['🙁', 'Low'], ['😐', 'Okay'], ['🙂', 'Good'], ['😄', 'Great']];
   const FOCUS_WORDS = ['Scattered', 'Distracted', 'Okay', 'Focused', 'Deep focus'];
@@ -1250,7 +1272,7 @@
   //  v5: donut chart + goal ring (Today), actual timeline
   // =====================================================================
   const DONUT_COLORS = ['#2563eb', '#0ea5e9', '#14b8a6', '#8b5cf6', '#f59e0b', '#ec4899', '#64748b'];
-  function donutSlices(list, ds, mode) {
+  function donutSlices(list, ds, mode, incOther) {
     const sum = (arr) => arr.reduce((n, s) => n + s.seconds, 0);
     if (mode === 'type') {
       const m = {};
@@ -1261,7 +1283,7 @@
         .sort((x, y) => y.sec - x.sec);
     }
     const work = list.filter(isWork);
-    if (mode === 'subject') return subjectGroups(list, false).map((g) => ({ id: g.id, name: g.name, sec: g.sec, color: g.color }));
+    if (mode === 'subject') return subjectGroups(list, !!incOther).map((g) => ({ id: g.id, name: g.name, sec: g.sec, color: g.color }));
     const map = new Map();
     work.forEach((s) => { const k = s.topic.toLowerCase(), e = map.get(k) || { name: s.topic, sec: 0 }; e.sec += s.seconds; map.set(k, e); });
     const rows = [...map.values()].sort((x, y) => y.sec - x.sec);
@@ -1376,7 +1398,7 @@
     const [a, b] = sumRange(d, sm.period), sd = sumDataP(d, sm.period), dl = sm.period === 'day' || sm.period === 'shift', today = todayStr(), isToday = d === today;
     const tab = sm.tab, goal = data.settings.dailyGoalMin * 60;
     const when = sm.period === 'shift' ? (isToday ? 'this shift' : `the shift ending ${fmtShort(d)}`) : dl ? (isToday ? 'today' : fmtShort(d)) : sm.period === 'week' ? (weekStart(today) === a ? 'this week' : `week of ${fmtShort(a)}`) : (today.slice(0, 7) === a.slice(0, 7) ? 'this month' : parseYmd(a).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }));
-    const slicesAll = donutSlices(sd.sess, { gapBreak: sd.gapBreak }, tab === 'subject' ? 'subject' : tab === 'topic' ? 'topic' : 'type');
+    const slicesAll = donutSlices(sd.sess, { gapBreak: sd.gapBreak }, tab === 'subject' ? 'subject' : tab === 'topic' ? 'topic' : 'type', true); // non-syllabus time shows unless the Hide switch removed it from sd.sess
     const nSess = (name) => sd.sess.filter((s) => s.topic.toLowerCase() === name.toLowerCase()).length;
     let hero = '', sub = '', badge = '', bar = '', body = '';
     const barHtml = (items, tot) => `<div class="sm-bar">${items.filter((x) => x.sec > 0).map((x) => `<i style="flex:${x.sec};background:${x.color}" title="${esc(x.name)}"></i>`).join('') || '<i class="empty" style="flex:1"></i>'}</div>`;
@@ -2542,8 +2564,14 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 128, APP_DATE = '11 Dec 2026';
+  const APP_VERSION = 134, APP_DATE = '11 Dec 2026';
   const CHANGELOG = [
+    [134, '12 Dec', 'New Website blocker card on the Rewards page (above Loan) with the YouTube and Claude switches. Only the YouTube blocker stays on the timer card.'],
+    [133, '12 Dec', 'Claude blocker next to the YouTube one (needs extension v1.4): its own switch, pay-to-unlock, a "Claude unlock · 15 min" reward, and Points settings for the price, minutes and whether it stays open while you study (off by default).'],
+    [132, '12 Dec', 'Shop: three YouTube unlock rewards (5, 15 and 30 minutes) that open YouTube for that long while the YouTube blocker is on. Their prices are the same as the Points settings, so changing one changes the other.'],
+    [131, '12 Dec', 'Journal: each note saved from "What\'s on your mind?" has a Delete button beside it while you edit the journal (with Undo).'],
+    [130, '12 Dec', 'Using a Rest day (bought or from loot) opens YouTube for 24 hours when the YouTube blocker is on.'],
+    [129, '12 Dec', 'Summary: non-syllabus subjects now show in the Subject view when the Hide switch is off, and disappear when it is on.'],
     [128, '11 Dec', 'YouTube blocker on the start card (needs the new Study Tracker Focus extension, v1.3). While the switch is on, YouTube is blocked at any time. Pay points to unlock it for a set time, then it blocks itself again. It stays open while a study timer runs. Price and minutes are in Points settings.'],
     [127, '11 Dec', 'Early start fixed: it only counts after a sleep of 4+ hours is logged, and only study that starts within the window after you wake (study before the sleep no longer counts).'],
     [126, '11 Dec', 'Break tally fixes after a round of stress testing: breaks logged at the same time (an emergency break and a meal that overlap, or the same meal logged twice) are now counted once instead of twice, and a break that runs past its limit now counts as ordinary time away (with the usual 5 minute grace) instead of making the chain worse than no break at all.'],
@@ -2697,7 +2725,7 @@
         ...(v.bedBonus > 0 ? [`<b>Early bedtime:</b> a sleep entry that starts between 6 pm and <b>${clock12(v.bedBy)}</b> and lasts at least <b>${v.bedMinH} hours</b> earns another <b>+${v.bedBonus}</b>, once a day. A later bedtime earns nothing extra, and there is no penalty for it.`] : [])])}
       ${sec('Pauses', [
         `Your pause budget is <b>${st.pauseBudget || 0} minutes per hour</b> of session (0 means off), and you get a reminder when a single pause lasts <b>${st.longPause || 0} minutes</b>.`,
-        ...(v.ytPrice >= 0 ? [`<b>YouTube blocker:</b> with the switch on and the extension installed, YouTube is blocked at any time. Pay <b>${v.ytPrice} points</b> to unlock it for <b>${v.ytMin} minutes</b>; it then blocks itself again. It is always open while a study timer runs.`] : []),
+        ...(v.ytPrice >= 0 ? [`<b>YouTube blocker:</b> with the switch on and the extension installed, YouTube is blocked at any time. Pay <b>${v.ytPrice} points</b> to unlock it for <b>${v.ytMin} minutes</b>; it then blocks itself again. It is always open while a study timer runs, and for 24 hours after you use a Rest day. The <b>Claude blocker</b> works the same way (${v.clPrice} points for ${v.clMin} minutes), but stays blocked while you study unless you set that in Points settings.`] : []),
         ...(v.pauseFee > 0 ? [`<b>Pause fee:</b> pausing a study timer costs <b>${v.pauseFee} points for every full minute</b> you stay paused. Under a minute is free, and so is any pause you start during <b>Round 1</b> of a chain (no round reward yet, and no break to take). The fee comes out of what you have earned that day and never takes the day below 0, not on a rest day. Emergency breaks and normal breaks are free, and discarding a timer does not charge a fee.`] : [])])}
       ${sec('Rewards and prices', [
         `Points buy rewards. You can borrow up to <b>${v.loanMax.toLocaleString('en-IN')}</b> points: a <b>${v.loanFee}%</b> fee is added once and the debt never grows after that.`,
@@ -3763,6 +3791,21 @@
     const t = (e.clipboardData || window.clipboardData).getData('text/plain');
     if (t) document.execCommand('insertText', false, t);
   });
+  // v131: a Delete button beside each saved "What's on your mind?" note while the journal is open for editing
+  function jrNoteDels() {
+    const ed = document.getElementById('journal-ed'); if (!ed) return;
+    const rt = ed.closest('.rt'); rt.style.position = 'relative';
+    rt.querySelectorAll('.jr-nd').forEach((b) => b.remove());
+    const r0 = rt.getBoundingClientRect();
+    ed.querySelectorAll('small').forEach((sm, i) => {
+      const bq = sm.nextElementSibling; if (!bq || bq.tagName !== 'BLOCKQUOTE') return;
+      const rg = document.createRange(); rg.selectNodeContents(sm); const r = rg.getBoundingClientRect(), b = document.createElement('button');
+      b.type = 'button'; b.className = 'jr-nd'; b.dataset.action = 'jr-nd'; b.dataset.i = i; b.textContent = '🗑 Delete';
+      b.style.top = (r.top - r0.top - 4) + 'px'; b.style.left = (r.right - r0.left + 12) + 'px'; rt.appendChild(b);
+    });
+  }
+  document.addEventListener('input', (e) => { if (e.target && e.target.id === 'journal-ed') jrNoteDels(); });
+  window.addEventListener('resize', () => { try { jrNoteDels(); } catch (e) {} });
   // saves an entry, keeping its pin
   function jrSave(d, html) {
     html = rtClean(html);
@@ -4015,13 +4058,13 @@
   const clock12 = (m) => { m = ((m % 1440) + 1440) % 1440; const h = Math.floor(m / 60), mm = m % 60; return `${h % 12 || 12}${mm ? ':' + String(mm).padStart(2, '0') : ''} ${h < 12 ? 'am' : 'pm'}`; };
   const bedEarly = (s, v) => { if (skind(s) !== 'sleep' || s.seconds < v.bedMinH * 3600) return false; const t = new Date(s.start), tod = t.getHours() * 60 + t.getMinutes(); return tod >= 1080 || tod < v.bedBy; };
   const PAUSE_FEE_FROM = Date.UTC(2026, 10, 26, 23, 0); // 04:30 IST on 27 Nov 2026: pauses before the fee existed stay free
-  const PT_DEFAULTS = { msR4: 0, msR6: 0, msR8: 0, bigR4: 0.5, bigR6: 1, bigR8: 2, recBonus: 25, tenMin: 5, tenMax: 3, bedBonus: 15, bedBy: 30, bedMinH: 5, pauseFee: 5, ytPrice: 50, ytMin: 30, study30: 10, workout30: 10, workoutMax: 3, moveMin: 20, move: 40, missMove: 10, activeBrk: 5, activeMax: 3, fuel: 5, goal: 50, stretchMin: 540, stretch: 100, plan: 15, loanFee: 25, loanMax: 1500, loanShare: 50, planWindow: 60, earlyFloor: 50, blockH: 30, blockM: 20, blockL: 10, roundBase: 10, roundStep: 5, roundCap: 40, restorePct: 100, restoreMax: 0, restoreStep: 0, routineCap: 10, subjDay: 30, subjMin: 20, missSubject: 5, checkin: 5, journal: 5, sleep: 5, streak3: 20, streak7: 50, streak30: 150, allSubjects: 50, missGoal: 20, missBlock: 10, cap: 30, meditate30: 10, meditateMax: 2, earlyStart: 15, earlyWin: 60, wakeSteady: 10, wakeWin: 30, revise: 10, weak: 15, weakMin: 30, noMiss: 25, boss: 300, weekGoalH: 20, perfectWeek: 100, improve: 30, comeback: 20, comebackMin: 60, streak14: 30, mile50: 50, mile100: 100, mile250: 250, weekReview: 15, mock: 30, mockBeat: 15, discPct: 30 };
+  const PT_DEFAULTS = { msR4: 0, msR6: 0, msR8: 0, bigR4: 0.5, bigR6: 1, bigR8: 2, recBonus: 25, tenMin: 5, tenMax: 3, bedBonus: 15, bedBy: 30, bedMinH: 5, pauseFee: 5, ytPrice5: 15, ytPrice15: 30, ytPrice: 50, ytMin: 30, clPrice: 40, clMin: 15, claudeStudy: 0, study30: 10, workout30: 10, workoutMax: 3, moveMin: 20, move: 40, missMove: 10, activeBrk: 5, activeMax: 3, fuel: 5, goal: 50, stretchMin: 540, stretch: 100, plan: 15, loanFee: 25, loanMax: 1500, loanShare: 50, planWindow: 60, earlyFloor: 50, blockH: 30, blockM: 20, blockL: 10, roundBase: 10, roundStep: 5, roundCap: 40, restorePct: 100, restoreMax: 0, restoreStep: 0, routineCap: 10, subjDay: 30, subjMin: 20, missSubject: 5, checkin: 5, journal: 5, sleep: 5, streak3: 20, streak7: 50, streak30: 150, allSubjects: 50, missGoal: 20, missBlock: 10, cap: 30, meditate30: 10, meditateMax: 2, earlyStart: 15, earlyWin: 60, wakeSteady: 10, wakeWin: 30, revise: 10, weak: 15, weakMin: 30, noMiss: 25, boss: 300, weekGoalH: 20, perfectWeek: 100, improve: 30, comeback: 20, comebackMin: 60, streak14: 30, mile50: 50, mile100: 100, mile250: 250, weekReview: 15, mock: 30, mockBeat: 15, discPct: 30 };
   const PT_LABELS = [
     ['study30', 'Study, per 30 minutes (paid per minute)'], ['workout30', 'Workout, per 30 minutes (paid per minute)'], ['workoutMax', 'Workout: most 30-minute blocks counted per day'], ['moveMin', 'Move goal: minutes of workout in a day'], ['move', 'Move goal reached (workout)'], ['missMove', 'Move goal missed, no workout: penalty (not on rest days)'], ['activeBrk', 'Active break (8+ minutes of workout in a focus-round break): reward'], ['activeMax', 'Active break (workout): most counted per day'], ['fuel', 'Fuel bonus: percent extra on study-minute points on workout days (Move goal reached)'], ['meditate30', 'Meditation, per 30 minutes (paid per minute)'], ['meditateMax', 'Meditation: most 30-minute blocks counted per day'], ['goal', 'Daily goal reached'], ['stretchMin', 'Stretch goal (minutes of study)'], ['stretch', 'Stretch goal reached (bonus on top)'], ['plan', 'Planned the day early'], ['planWindow', 'Plan within this many minutes of waking'], ['earlyFloor', 'Finish a block early: minimum % of the planned time'], ['loanFee', 'Loan fee (%, charged up front)'], ['loanMax', 'Loan: maximum amount'], ['loanShare', 'Loan auto-repay share of daily earnings (%)'],
     ['blockM', 'Study block done: reward per hour of block length (30 min pays half, max 3 hours)'], ['routineCap', 'Routine logging (meals, shower…): maximum points per day'], ['roundBase', 'Focus round 2 reward (1h of study, then a break and back in 15 min)'], ['roundStep', 'Focus rounds: extra for each round after'], ['roundCap', 'Focus rounds: maximum reward'], ['subjDay', 'Every subject studied today: reward'], ['subjMin', 'Minutes of study per subject to count today'], ['missSubject', 'Subject skipped today: penalty each'],
     ['msR4', 'Chain loot, Round 4: bonus points (0 = prize only)'], ['msR6', 'Chain loot, Round 6: bonus points (0 = prize only)'], ['msR8', 'Chain loot, Round 8 and every 2 rounds after (10, 12, 14…): bonus points (0 = prize only)'], ['bigR4', 'Chain prize at Round 4: total chance (%) of a 1,999+ point reward'], ['bigR6', 'Chain prize at Round 6: total chance (%) of a 1,999+ point reward'], ['bigR8', 'Chain prize at Round 8 and after: total chance (%) of a 1,999+ point reward'], ['recBonus', 'New personal-best chain bonus'], ['tenMin', 'Just 10 minutes: bonus for reaching 10 minutes (0 = off)'], ['tenMax', 'Just 10 minutes: most bonuses per day'], ['checkin', 'Evening check-in'], ['journal', 'Journal entry'], ['sleep', 'Sleep logged'], ['bedBonus', 'Early bedtime bonus (a sleep entry that starts before the cutoff; 0 = off)'], ['bedBy', 'Early bedtime cutoff, in minutes after midnight (30 = 12:30 am)'], ['bedMinH', 'Early bedtime: least hours of sleep that count'],
     ['streak3', '3-day streak'], ['streak7', '7-day streak'], ['streak30', '30-day streak'], ['allSubjects', 'Every subject studied in a week'],
-    ['missGoal', 'Missed goal: maximum penalty'], ['missBlock', 'Missed study block'], ['cap', 'Daily penalty cap'], ['restoreMax', 'Chain restores allowed per day (0 = no limit)'], ['restoreStep', 'Chain restore: price increase for each extra restore the same day, in % (0 = same price every time)'], ['restorePct', 'Chain restore price: % of the next round\'s reward (100 = the same, 50 = half, 0 = free)'], ['pauseFee', 'Pause fee: points per paused minute (study timer, from the 1st full minute; 0 = off)'], ['ytPrice', 'YouTube blocker: points to unlock it (0 = free)'], ['ytMin', 'YouTube blocker: minutes it stays unlocked before it blocks itself again'],
+    ['missGoal', 'Missed goal: maximum penalty'], ['missBlock', 'Missed study block'], ['cap', 'Daily penalty cap'], ['restoreMax', 'Chain restores allowed per day (0 = no limit)'], ['restoreStep', 'Chain restore: price increase for each extra restore the same day, in % (0 = same price every time)'], ['restorePct', 'Chain restore price: % of the next round\'s reward (100 = the same, 50 = half, 0 = free)'], ['pauseFee', 'Pause fee: points per paused minute (study timer, from the 1st full minute; 0 = off)'], ['ytPrice5', 'YouTube unlock reward, 5 minutes: price'], ['ytPrice15', 'YouTube unlock reward, 15 minutes: price'], ['ytPrice', 'YouTube unlock (switch and 30-minute reward): price (0 = free)'], ['clPrice', 'Claude blocker: points to unlock it (switch and 15-minute reward; 0 = free)'], ['clMin', 'Claude blocker: minutes it stays unlocked (switch)'], ['claudeStudy', 'Claude blocker: stay open while a study timer runs (1 = yes, 0 = no)'], ['ytMin', 'YouTube blocker: minutes it stays unlocked before it blocks itself again'],
     ['earlyStart', 'Early start: first study within the window after waking'], ['earlyWin', 'Early start window (minutes after waking)'],
     ['wakeSteady', 'Steady wake time (within the window of your usual week)'], ['wakeWin', 'Steady wake window (minutes)'],
     ['revise', 'Revision: study a topic last covered 3+ days ago (10+ min)'], 
@@ -4539,7 +4582,20 @@
   const restBought = (d) => redLive().find((x) => x.special === 'rest' && x.date === d);
   // a rest day won from boss loot cost nothing, so its "free under" limit is the shop price of the Rest day reward
   const restLimit = (rd) => rd && rd.cost > 0 ? rd.cost : ((live(data.rewards).find((r) => r.special === 'rest') || {}).cost || 1000);
+  // v132: YouTube unlock rewards. Their price IS the Points setting, so editing either one changes the other.
+  const YT_KINDS = { yt5: [5, 'ytPrice5', 'yt'], yt15: [15, 'ytPrice15', 'yt'], yt30: [30, 'ytPrice', 'yt'], cl15: [15, 'clPrice', 'cl'] };
+  function ytSyncRewardCosts() { live(data.rewards).forEach((x) => { const k = YT_KINDS[x.special]; if (k && x.cost !== ptv()[k[1]]) { x.cost = ptv()[k[1]]; touch(x); } }); }
+  function ytAddRewards() {
+    const have = live(data.rewards); if (!have.length) return;
+    let ch = false;
+    [['ytRewards', 'yt'], ['clRewards', 'cl']].forEach(([flag, tg]) => {
+      if (data.settings[flag]) return; data.settings[flag] = true; touch(data.settings); ch = true;
+      if (!have.some((x) => YT_KINDS[x.special] && YT_KINDS[x.special][2] === tg)) Object.keys(YT_KINDS).filter((sp) => YT_KINDS[sp][2] === tg).forEach((sp) => data.rewards.push(touch({ id: uid(), name: `${BLK[tg].name} unlock · ${YT_KINDS[sp][0]} min`, cost: ptv()[YT_KINDS[sp][1]], limit: 'none', needsGoal: false, rise: 0, special: sp })));
+    });
+    if (ch) persist(true);
+  }
   function rewardPrice(r) {
+    if (YT_KINDS[r.special]) return Math.max(1, Math.round(ptv()[YT_KINDS[r.special][1]]));
     const today = todayStr(), recent = redsOf(r).filter((x) => x.date >= addDays(today, -6)).length;
     let p = r.cost * Math.pow(1 + (r.rise || 0) / 100, recent);
     if (r.needsGoal && !r.special && discToken(today)) p *= 1 - Math.min(100, ptv().discPct) / 100;
@@ -4569,6 +4625,7 @@
     if (lim === 'day' && inDay >= 1) return { price, ok: false, why: 'Limit reached today (once a day)' };
     if (lim === 'week' && inWeek >= 1) return { price, ok: false, why: 'Limit reached this week (once a week)' };
     if (lim === 'month' && inMonth >= 1) return { price, ok: false, why: 'Limit reached this month (once a month)' };
+    if (YT_KINDS[r.special] && !blkRaw(YT_KINDS[r.special][2]).on) return { price, ok: false, why: `Turn the ${BLK[YT_KINDS[r.special][2]].name} blocker on first (the switch on the start card)` };
     if (r.special === 'shield') {
       const y = addDays(today, -1), yMiss = yesterdayShieldable(y);
       if (shielded(today) && !yMiss) return { price, ok: false, why: 'Today is already protected by a shield' };
@@ -4580,7 +4637,7 @@
     if (r.special === 'pass' && boughtPass(today)) return { price, ok: false, why: 'Goal pass already used today' };
     if (r.special === 'pass' && isRest(today)) return { price, ok: false, why: 'Today is already a rest day' };
     if (r.needsGoal && goal > 0 && pts.studyToday < goal && !goalWaived(today)) return { price, ok: false, why: `Reach today's goal first (${short(Math.max(0, goal - pts.studyToday))} to go)` };
-    if (pts.debt > 0 && !r.allowDebt && !r.special) return { price, ok: false, why: `Repay your loan first (you owe ${pts.debt}). Only small rewards are open while in debt` };
+    if (pts.debt > 0 && !r.allowDebt && (!r.special || YT_KINDS[r.special])) return { price, ok: false, why: `Repay your loan first (you owe ${pts.debt}). Only small rewards are open while in debt` };
     if (pts.A < price) return { price, ok: false, why: `${price - pts.A} more points needed` };
     return { price, ok: true, why: '' };
   }
@@ -4593,7 +4650,8 @@
     ['Half-day off', 3000, 'month', false], ['Day trip (big goal)', 4000, 'month', false],
     ['Streak shield (saves a missed day)', 400, 'week', false, 'shield'],
     ['Goal discount (30% off your next goal reward today)', 120, 'week', false, 'disc'],
-    ['Loan fee waiver (no fee on your next loan)', 150, 'month', false, 'waiver']
+    ['Loan fee waiver (no fee on your next loan)', 150, 'month', false, 'waiver'],
+    ['YouTube unlock · 5 min', 15, 'none', false, 'yt5'], ['YouTube unlock · 15 min', 30, 'none', false, 'yt15'], ['YouTube unlock · 30 min', 50, 'none', false, 'yt30'], ['Claude unlock · 15 min', 40, 'none', false, 'cl15']
   ];
   const NEW_SPECIALS = ['shield', 'disc', 'waiver'];
   function rwIconPrev() {
@@ -4602,6 +4660,7 @@
     pv.textContent = ic; pv.style.background = rwTint(ic);
   }
   function rewardModal(existing) {
+    ytSyncRewardCosts();
     const r = existing || { name: '', cost: 100, limit: 'none', needsGoal: false, rise: 0 };
     openModal(existing ? 'Edit reward' : 'New reward', `
       <div class="field"><label>Reward</label><input type="text" id="rw-name" data-bind="rw-icon-prev" value="${esc(r.name)}" placeholder="e.g. Movie night"></div>
@@ -4613,7 +4672,7 @@
         <div class="field grow"><label>Limit</label><select id="rw-limit">${Object.entries(LIMITS).map(([k, l]) => `<option value="${k}" ${(r.limit || 'none') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       </div>
       <div class="row">
-        <div class="field grow"><label>Type</label><select id="rw-special"><option value="" ${!r.special ? 'selected' : ''}>Normal reward</option><option value="rest" ${r.special === 'rest' ? 'selected' : ''}>Rest day (protects today)</option><option value="pass" ${r.special === 'pass' ? 'selected' : ''}>Goal pass (skips today’s goal)</option><option value="shield" ${r.special === 'shield' ? 'selected' : ''}>Streak shield (saves a missed day)</option><option value="disc" ${r.special === 'disc' ? 'selected' : ''}>Goal discount (cheaper next goal reward today)</option><option value="waiver" ${r.special === 'waiver' ? 'selected' : ''}>Loan fee waiver (next loan has no fee)</option></select></div>
+        <div class="field grow"><label>Type</label><select id="rw-special"><option value="" ${!r.special ? 'selected' : ''}>Normal reward</option><option value="rest" ${r.special === 'rest' ? 'selected' : ''}>Rest day (protects today)</option><option value="pass" ${r.special === 'pass' ? 'selected' : ''}>Goal pass (skips today’s goal)</option><option value="shield" ${r.special === 'shield' ? 'selected' : ''}>Streak shield (saves a missed day)</option><option value="disc" ${r.special === 'disc' ? 'selected' : ''}>Goal discount (cheaper next goal reward today)</option><option value="waiver" ${r.special === 'waiver' ? 'selected' : ''}>Loan fee waiver (next loan has no fee)</option><option value="yt5" ${r.special === 'yt5' ? 'selected' : ''}>YouTube unlock, 5 min</option><option value="yt15" ${r.special === 'yt15' ? 'selected' : ''}>YouTube unlock, 15 min</option><option value="yt30" ${r.special === 'yt30' ? 'selected' : ''}>YouTube unlock, 30 min</option><option value="cl15" ${r.special === 'cl15' ? 'selected' : ''}>Claude unlock, 15 min</option></select></div>
         <div class="field grow"><label>Unlock</label><select id="rw-goal"><option value="0" ${!r.needsGoal ? 'selected' : ''}>Any time</option><option value="1" ${r.needsGoal ? 'selected' : ''}>Only after today's goal</option></select></div>
         <div class="field grow"><label>Price rise per use (%)</label><input type="number" id="rw-rise" min="0" max="200" step="5" value="${r.rise || 0}"></div>
       </div>
@@ -4631,6 +4690,7 @@
       if (nv.special) rec.special = nv.special; else delete rec.special;
       { const ic = ($('#rw-icon').value || '').trim(); if (ic) rec.icon = ic; else delete rec.icon; }
       { const nt = ($('#rw-note').value || '').trim(); if (nt) rec.note = nt; else delete rec.note; }
+      if (YT_KINDS[nv.special] && !ptLocked()) { const k = YT_KINDS[nv.special][1], o = ptv()[k]; if (o !== nv.cost) { data.pointsCfg.v[k] = nv.cost; ptChange(k, o, nv.cost); touch(data.pointsCfg); ptLog(`${BLK[YT_KINDS[nv.special][2]].name} unlock price (${YT_KINDS[nv.special][0]} min): ${o} → ${nv.cost}`); } }
       if (!existing) ptLog(`Added reward "${nv.name}" (${nv.cost} points)`);
       else {
         const ch = [];
@@ -4890,7 +4950,7 @@
     [/cold drink|soda|juice|shake|drink/i, '🥤'], [/pizza/i, '🍕'], [/burger/i, '🍔'], [/movie night|popcorn/i, '🍿'], [/movie|film|netflix|series|\btv\b/i, '🎬'], [/dinner|lunch|meal|pizza|burger|biryani|food|restaurant/i, '🍽️'],
     [/music|riding|ride|headphone/i, '🎧'], [/song|playlist/i, '🎵'], [/youtube|video|reels/i, '▶️'], [/social|instagram|facebook|insta|whatsapp|phone|mobile/i, '📱'], [/game|gaming/i, '🎮'],
     [/book|stationery|pen|notebook/i, '📚'], [/trip|travel|outing|day out/i, '🏞️'], [/shopping|clothes|shirt|shoes/i, '🛍️'], [/nap|sleep/i, '😴'], [/walk|stroll/i, '🚶'], [/massage|spa/i, '💆']];
-  const RW_SPECIAL_ICON = { rest: '🛌', pass: '⏭️', shield: '🛡️', disc: '🏷️', waiver: '🧾' };
+  const RW_SPECIAL_ICON = { rest: '🛌', pass: '⏭️', shield: '🛡️', disc: '🏷️', waiver: '🧾', yt5: '▶️', yt15: '▶️', yt30: '▶️', cl15: '✻' };
   function rwIcon(r) {
     if (r.icon) return r.icon;
     if (r.special && RW_SPECIAL_ICON[r.special]) return RW_SPECIAL_ICON[r.special];
@@ -4899,12 +4959,14 @@
   const rwTint = (ic) => { let h = 0; Array.from(String(ic)).forEach((c) => { h = (h * 31 + c.codePointAt(0)) >>> 0; }); return RW_TINTS[h % RW_TINTS.length]; };
   const SHOP_CATS = [['all', 'All'], ['treat', 'Treats'], ['screen', 'Screen time'], ['token', 'Tokens & passes'], ['big', 'Big rewards']];
   function shopCat(r) {
+    if (YT_KINDS[r.special]) return 'screen';
     if (r.special) return 'token';
     if (r.cost >= 300) return 'big';
     if (/youtube|social|instagram|facebook|reels|movie|film|netflix|series|\btv\b|game|gaming|phone|mobile|video|insta/i.test(r.name || '')) return 'screen';
     return 'treat';
   }
   function pageShop() {
+    ytSyncRewardCosts();
     const pts = computePoints(), v = ptv(), today = pts.today, sh = ui.shop;
     const all = live(data.rewards).map((r) => ({ r, st: rewardState(r, pts), cat: shopCat(r) }));
     const cats = SHOP_CATS.filter(([k]) => k === 'all' || all.some((x) => x.cat === k));
@@ -5047,7 +5109,7 @@
         ${bossCard()}
         ${goalsCard}
         <div class="grid">
-          <div class="stack">${loanCard}</div>
+          <div class="stack">${blkCardHtml()}${loanCard}</div>
           <div class="stack">${chart}${days}${settings}${logCard}</div>
         </div>
       </div>`;
@@ -5667,7 +5729,7 @@
     lockApplied = on;
   }
   function render() {
-    skReset();
+    skReset(); try { ytAddRewards(); } catch (e) { /* rewards not ready */ }
     refreshGoal();
     if (focusLocked() && ui.page !== 'today') { ui.page = 'today'; ui.date = todayStr(); }
     if (ui.page === 'habits' && window.matchMedia && matchMedia('(max-width: 860px)').matches) ui.page = 'today'; // Habits is a PC page
@@ -5675,7 +5737,7 @@
     const main = $('#main');
     const keep = main.scrollTop;
     main.innerHTML = ({ today: pageToday, timetable: pageTimetable, progress: pageProgress, journal: pageJournal, habits: pageHabits, rewards: pageRewards, shop: pageShop, library: pageLibrary }[ui.page] || pageToday)();
-    main.scrollTop = keep;
+    main.scrollTop = keep; try { jrNoteDels(); } catch (e) { /* no journal here */ }
     if (ui.page === 'timetable' && ui.tt.scrollNow) {
       ui.tt.scrollNow = false;
       const target = $('.tb.st-now, .tb.st-upcoming') || $('.tl-now');
@@ -5705,7 +5767,17 @@
   }
 
   const actions = {
-    'yt-toggle': () => ytToggle(),
+    'blk-toggle': (el) => blkToggle(el.dataset.k),
+    'jr-nd': (el) => {
+      const ed = $('#journal-ed'); if (!ed) return;
+      const sm = ed.querySelectorAll('small')[+el.dataset.i]; if (!sm) return;
+      const bq = sm.nextElementSibling, before = ed.innerHTML, meta = sm.textContent;
+      sm.remove(); if (bq && bq.tagName === 'BLOCKQUOTE') bq.remove();
+      if (data.timer && data.timer.notes) { const i = data.timer.notes.findIndex((n) => n.meta === meta); if (i >= 0) data.timer.notes.splice(i, 1); }
+      ed.dispatchEvent(new Event('input', { bubbles: true })); jrNoteDels();
+      const ml = document.getElementById('mind-list'); if (ml) ml.innerHTML = mindListHtml();
+      toast('Note deleted', () => { ed.innerHTML = before; ed.dispatchEvent(new Event('input', { bubbles: true })); jrNoteDels(); });
+    },
     nav: (el) => { ui.page = el.dataset.page; if (ui.page === 'timetable') { ui.tt.date = null; ui.tt.scrollNow = true; } render(); },
     'modal-bg': (el, e) => { if (e.target === el) closeModal(); },
     'modal-close': () => closeModal(),
@@ -5936,15 +6008,17 @@
         if (r.special === 'shield') rec.for = forDate;
         let tok = null;
         if (r.needsGoal && !r.special && !st.free) { tok = discToken(todayStr()); if (tok) { tok.used = true; touch(tok); rec.usedDisc = tok.id; } }
+        let ytPrev = null, ytTg = 'yt';
+        if (YT_KINDS[r.special]) { ytTg = YT_KINDS[r.special][2]; const y = data.settings[ytTg] = Object.assign({ on: true, until: 0 }, data.settings[ytTg]); ytPrev = y.until || 0; y.until = Math.max(Date.now(), ytPrev) + YT_KINDS[r.special][0] * 60000; touch(data.settings); }
         data.redemptions.push(rec); persist(true); render();
-        const msg = r.special === 'rest' ? `Rest day unlocked for ${st.price} points. Today is protected`
+        const msg = YT_KINDS[r.special] ? `${BLK[YT_KINDS[r.special][2]].name} unlocked for ${YT_KINDS[r.special][0]} min (${st.price} points)` : r.special === 'rest' ? `Rest day unlocked for ${st.price} points. Today is protected`
           : r.special === 'pass' ? `Goal pass bought for ${st.price} points. Today's goal is waived`
           : r.special === 'shield' ? `Streak shield bought for ${st.price} points. ${forDate === todayStr() ? 'Today' : fmtShort(forDate)} is protected`
           : r.special === 'disc' ? `Goal discount bought. ${ptv().discPct}% off your next goal-gated reward today`
           : r.special === 'waiver' ? 'Loan fee waiver bought. Your next loan has no fee'
           : st.free ? `Enjoy "${r.name}". It is free on your rest day`
           : `Redeemed "${r.name}" for ${st.price} points${tok ? ` (${ptv().discPct}% discount used)` : ''}`;
-        toast(msg, () => { rec.deleted = true; touch(rec); if (tok) { tok.used = false; touch(tok); } persist(true); render(); });
+        toast(msg, () => { rec.deleted = true; touch(rec); if (ytPrev !== null) { data.settings[ytTg].until = ytPrev; touch(data.settings); } if (tok) { tok.used = false; touch(tok); } persist(true); render(); });
       };
       if (r.special === 'shield') {
         const t = todayStr(), y = addDays(t, -1);
