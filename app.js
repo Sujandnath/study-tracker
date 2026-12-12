@@ -1891,9 +1891,10 @@
           <input type="text" data-bind="run-comment" placeholder="Add a comment (optional)" value="${esc(t.comment)}">
           <div class="timer-extra">
             <button class="linkbtn" data-action="switch-topic">⇄ Switch topic</button>
-            ${isStudyTimer(t) && (() => { const a = roundNow(); return a.bankOn || (!a.done && a.acc >= ROUND_EARLY_FROM); })() ? `<button class="linkbtn" data-action="break-now">☕ ${roundNow().bankOn ? 'Take a break' + (roundNow().bank ? ' (bank ' + Math.floor(roundNow().bank / 60) + ' min)' : '') : roundNow().acc >= ROUND_EARLY ? 'Take the break now (round counts)' : 'Take a break now (minutes kept)'}</button>` : ''}
+            ${isStudyTimer(t) && (() => { const a = roundNow(); return !t.roundBreak && !t.emergency; })() ? `<button class="linkbtn" data-action="break-now">☕ ${roundNow().bankOn ? 'Take a break' + (roundNow().bank ? ' (bank ' + Math.floor(roundNow().bank / 60) + ' min)' : '') : roundNow().acc >= ROUND_EARLY ? 'Take the break now (round counts)' : 'Take a break now (minutes kept)'}</button>` : ''}
             ${isStudyTimer(t) && lastRoundOk() ? '<button class="linkbtn" data-action="last-round">🏁 Finish as my last round</button>' : ''}
             ${isStudyTimer(t) && emergencyOk() ? `<button class="linkbtn" data-action="emergency">🚿 ${emLabel()}</button>` : ''}
+            ${t.roundBreak && !t.emergency ? '<button class="linkbtn" data-action="break-change">☕ Change break</button>' : ''}
             ${t.roundBreak && !t.emergency && !roundNow().emUsed ? '<button class="linkbtn" data-action="need-longer">⏱ Need longer? Use emergency break</button>' : ''}
             ${(t.roundBreak || t.emergency) ? '<button class="linkbtn" data-action="skip-break">⏭ Skip break &amp; start studying</button>' : ''}
             ${t.startedAt && !t.backed && elapsedMs(t) < 300000 ? '<span class="late"><span class="note">Started earlier?</span>' + [5, 10, 15].map((m) => `<button data-action="back-start" data-v="${m}">${m} min ago</button>`).join('') + '</span>' : ''}
@@ -2615,8 +2616,11 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 144, APP_DATE = '13 Dec 2026';
+  const APP_VERSION = 147, APP_DATE = '13 Dec 2026';
   const CHANGELOG = [
+    [147, '13 Dec', 'Mini boss. When the weekly boss is defeated with at least a day left in the week, a smaller boss takes the remaining days: same three goals scaled down, Normal / Hard / Brutal, +100 points at level 1 (+15 per level), loot of +25 points or sometimes a Goal discount or Loan fee waiver. 25 new mini bosses. Rewards are in Point settings.'],
+    [146, '13 Dec', 'Focus chain: Today\'s rounds now shows the loot you got next to the round it dropped at (🎁 name, with a tick once you have used it).'],
+    [145, '13 Dec', 'Focus chain: a Take a break button is always on the chain card while you study (before 45 minutes it keeps your minutes), and during a break a Change break button opens the picker to swap or restart it. The picker now tells you a break is not a pause (no fee) and whether your round is still clean.'],
     [144, '13 Dec', 'Summary: the Night view now switches to the new night at 8 am (it used to wait for midnight), and the Routine subject (meals, shower…) no longer shows in the Subject view.'],
     [143, '13 Dec', 'YouTube block page: the Unlock button now works without the app open (extension v1.7). It pays through your Gist using the GitHub token saved in the extension options, so it works when the app is in another browser. The app keeps your points balance up to date for it.'],
     [142, '12 Dec', 'Website blocker card: a button downloads the latest Study Tracker Focus extension (v1.6) straight from the app, and the card shows which extension version is installed (needs extension v1.6 to report it) and whether an update is available.'],
@@ -2742,7 +2746,8 @@
         `The target is your <b>last 2 weeks' average</b> plus 10% + 5% per boss level (max +40%). Pick <b>Normal</b> (one level lower), <b>Hard</b> or <b>Brutal</b> (one higher) before you study an hour that week.`,
         `Reward: <b>+${v.boss}</b> at level 1, <b>+${BOSS_STEP}</b> more for each level above. Hard wins raise your level by 1, Brutal by 2, Normal keeps it. A loss drops it by 1 (never below 1).`,
         `After a loss the same boss comes back as a <b>rematch</b> worth <b>×1.5</b> points.`,
-        `A win drops <b>loot</b>: bonus points, a goal discount, a loan fee waiver, a streak shield or a rest day. Better odds at higher levels, and a rare or better at least every 4th win. Loot waits in the Shop until you use it.`])}
+        `A win drops <b>loot</b>: bonus points, a goal discount, a loan fee waiver, a streak shield or a rest day. Better odds at higher levels, and a rare or better at least every 4th win. Loot waits in the Shop until you use it.`,
+        `<b>Mini boss:</b> if the weekly boss is beaten with at least one day left, a mini boss takes the remaining days (none if it falls on the last day). It has the same three goals scaled to those days, the same Normal / Hard / Brutal choice, pays <b>+${v.mini}</b> at level 1 (<b>+${v.miniStep}</b> per level above) and drops <b>+25 points</b> or sometimes a goal discount or loan fee waiver. Losing it costs nothing.`])}
       ${sec('Timetable blocks', [
         `A block counts as done when you study <b>90%</b> of its planned length, or when you mark it complete.`,
         `A block pays <b>${v.blockM} points per hour</b> of its length: 30 minutes pays half, 2 hours pays double, and the most one block pays is <b>${v.blockM * 3}</b> (3 hours). This applies from ${cfg.blockFrom ? fmtLong(cfg.blockFrom) : 'today'}; earlier days paid a flat ${v.blockM}.`,
@@ -4128,7 +4133,7 @@
   };
   const bedEarly = (s, v) => { if (skind(s) !== 'sleep' || s.seconds < v.bedMinH * 3600) return false; const t = new Date(s.start), tod = t.getHours() * 60 + t.getMinutes(); return tod >= 1080 || tod < v.bedBy; };
   const PAUSE_FEE_FROM = Date.UTC(2026, 10, 26, 23, 0); // 04:30 IST on 27 Nov 2026: pauses before the fee existed stay free
-  const PT_DEFAULTS = { msR4: 0, msR6: 0, msR8: 0, bigR4: 0.5, bigR6: 1, bigR8: 2, recBonus: 25, tenMin: 5, tenMax: 3, bedBonus: 15, bedBy: 30, bedMinH: 5, heldBonus: 15, heldFrom: 480, heldTo: 840, heldMinH: 4, pauseFee: 5, cleanBonus: 5, ytPrice5: 15, ytPrice15: 30, ytPrice: 50, ytMin: 30, ytPagePct: 25, clPrice: 40, clMin: 15, claudeStudy: 0, study30: 10, workout30: 10, workoutMax: 3, moveMin: 20, move: 40, missMove: 10, activeBrk: 5, activeMax: 3, fuel: 5, goal: 50, stretchMin: 540, stretch: 100, plan: 15, loanFee: 25, loanMax: 1500, loanShare: 50, planWindow: 60, earlyFloor: 50, blockH: 30, blockM: 20, blockL: 10, roundBase: 10, roundStep: 5, roundCap: 40, restorePct: 100, restoreMax: 0, restoreStep: 0, routineCap: 10, subjDay: 30, subjMin: 20, missSubject: 5, checkin: 5, journal: 5, sleep: 5, streak3: 20, streak7: 50, streak30: 150, allSubjects: 50, missGoal: 20, missBlock: 10, cap: 30, meditate30: 10, meditateMax: 2, earlyStart: 15, earlyWin: 60, wakeSteady: 10, wakeWin: 30, revise: 10, weak: 15, weakMin: 30, noMiss: 25, boss: 300, weekGoalH: 20, perfectWeek: 100, improve: 30, comeback: 20, comebackMin: 60, streak14: 30, mile50: 50, mile100: 100, mile250: 250, weekReview: 15, mock: 30, mockBeat: 15, discPct: 30 };
+  const PT_DEFAULTS = { msR4: 0, msR6: 0, msR8: 0, bigR4: 0.5, bigR6: 1, bigR8: 2, recBonus: 25, tenMin: 5, tenMax: 3, bedBonus: 15, bedBy: 30, bedMinH: 5, heldBonus: 15, heldFrom: 480, heldTo: 840, heldMinH: 4, pauseFee: 5, cleanBonus: 5, ytPrice5: 15, ytPrice15: 30, ytPrice: 50, ytMin: 30, ytPagePct: 25, clPrice: 40, clMin: 15, claudeStudy: 0, study30: 10, workout30: 10, workoutMax: 3, moveMin: 20, move: 40, missMove: 10, activeBrk: 5, activeMax: 3, fuel: 5, goal: 50, stretchMin: 540, stretch: 100, plan: 15, loanFee: 25, loanMax: 1500, loanShare: 50, planWindow: 60, earlyFloor: 50, blockH: 30, blockM: 20, blockL: 10, roundBase: 10, roundStep: 5, roundCap: 40, restorePct: 100, restoreMax: 0, restoreStep: 0, routineCap: 10, subjDay: 30, subjMin: 20, missSubject: 5, checkin: 5, journal: 5, sleep: 5, streak3: 20, streak7: 50, streak30: 150, allSubjects: 50, missGoal: 20, missBlock: 10, cap: 30, meditate30: 10, meditateMax: 2, earlyStart: 15, earlyWin: 60, wakeSteady: 10, wakeWin: 30, revise: 10, weak: 15, weakMin: 30, noMiss: 25, boss: 300, mini: 100, miniStep: 15, weekGoalH: 20, perfectWeek: 100, improve: 30, comeback: 20, comebackMin: 60, streak14: 30, mile50: 50, mile100: 100, mile250: 250, weekReview: 15, mock: 30, mockBeat: 15, discPct: 30 };
   const PT_LABELS = [
     ['study30', 'Study, per 30 minutes (paid per minute)'], ['workout30', 'Workout, per 30 minutes (paid per minute)'], ['workoutMax', 'Workout: most 30-minute blocks counted per day'], ['moveMin', 'Move goal: minutes of workout in a day'], ['move', 'Move goal reached (workout)'], ['missMove', 'Move goal missed, no workout: penalty (not on rest days)'], ['activeBrk', 'Active break (8+ minutes of workout in a focus-round break): reward'], ['activeMax', 'Active break (workout): most counted per day'], ['fuel', 'Fuel bonus: percent extra on study-minute points on workout days (Move goal reached)'], ['meditate30', 'Meditation, per 30 minutes (paid per minute)'], ['meditateMax', 'Meditation: most 30-minute blocks counted per day'], ['goal', 'Daily goal reached'], ['stretchMin', 'Stretch goal (minutes of study)'], ['stretch', 'Stretch goal reached (bonus on top)'], ['plan', 'Planned the day early'], ['planWindow', 'Plan within this many minutes of waking'], ['earlyFloor', 'Finish a block early: minimum % of the planned time'], ['loanFee', 'Loan fee (%, charged up front)'], ['loanMax', 'Loan: maximum amount'], ['loanShare', 'Loan auto-repay share of daily earnings (%)'],
     ['blockM', 'Study block done: reward per hour of block length (30 min pays half, max 3 hours)'], ['routineCap', 'Routine logging (meals, shower…): maximum points per day'], ['roundBase', 'Focus round 2 reward (1h of study, then a break and back in 15 min)'], ['roundStep', 'Focus rounds: extra for each round after'], ['roundCap', 'Focus rounds: maximum reward'], ['subjDay', 'Every subject studied today: reward'], ['subjMin', 'Minutes of study per subject to count today'], ['missSubject', 'Subject skipped today: penalty each'],
@@ -4139,7 +4144,7 @@
     ['wakeSteady', 'Steady wake time (within the window of your usual week)'], ['wakeWin', 'Steady wake window (minutes)'],
     ['revise', 'Revision: study a topic last covered 3+ days ago (10+ min)'], 
     ['weak', 'Weak subject: time on your least-studied subject this week'], ['weakMin', 'Weak subject minutes needed'],
-    ['noMiss', 'No-miss day: every planned study block done (2+ blocks)'], ['boss', 'Weekly boss reward at level 1 (+50 for each level above 1)'], ['weekGoalH', 'Weekly boss starting target when there is no history (hours)'],
+    ['noMiss', 'No-miss day: every planned study block done (2+ blocks)'], ['boss', 'Weekly boss reward at level 1 (+50 for each level above 1)'], ['mini', 'Mini boss reward at level 1 (0 = no mini boss)'], ['miniStep', 'Mini boss: extra reward for each level above 1'], ['weekGoalH', 'Weekly boss starting target when there is no history (hours)'],
     ['perfectWeek', 'Perfect week: daily goal met on every non-rest day'], ['improve', 'Improvement: week beats last week by 10%+'],
     ['comeback', 'Comeback: study after a day with none'], ['comebackMin', 'Comeback minutes needed'],
     ['streak14', '14-day streak'], ['mile50', 'Milestone: 50 hours of study in total'], ['mile100', 'Milestone: 100 hours of study in total'], ['mile250', 'Milestone: 250 hours of study in total'],
@@ -4222,9 +4227,38 @@
    ['The Sunday Scaries','Shows up the night before.','tall','frost','angry','ram','jag','tentacles'],
    ['The Final-Hour Fiend','Wakes at the very last minute.','spike','blood','one','three','maw','wings'],
   ];
-  function bossArt(i, level, dead){
-    const [name, flavour, body, pal, eyes, horns, mouth, extra] = BOSS_ROSTER[i];
-    const [c1, c2, c3, glow] = BOSS_PAL[pal], id = 'bg' + i + '_' + level + (dead ? 'd' : ''), ink = '#0a0f1e';
+  // v147: 25 mini bosses (same recipe format as the big ones)
+  const MINI_ROSTER = [
+   ['The Snack Imp','Just one bite. Then another.','blob','ember','two','two','smirk','drool'],
+   ['The Reel Rat','Swipes up forever.','orb','shadow','four','none','smirk','none'],
+   ['The Notification Gnat','Bzzt. Bzzt. Bzzt.','spike','storm','one','none','jag','wings'],
+   ['The Five-More-Minutes Sprite','Says it every single time.','orb','ghost','sleepy','none','yawn','none'],
+   ['The Lazy Lizard','Sunbathes on your textbook.','blob','moss','sleepy','none','smirk','scar'],
+   ['The Pillow Goblin','Hides in the softest corner.','blob','frost','sleepy','two','yawn','drool'],
+   ['The Meme Moth','Drawn to the brightest screen.','orb','shadow','two','antlers','smirk','wings'],
+   ['The Fidget Fiend','Taps. Clicks. Spins. Repeat.','spike','rust','three','none','jag','arms'],
+   ['The Distracto-Bat','Squeaks "look over there!"','orb','storm','two','two','jag','wings'],
+   ['The Daydream Drifter','Floats off mid-sentence.','tall','ghost','one','none','yawn','tentacles'],
+   ['The Cold-Tea Kobold','Forgets you made it.','golem','rust','two','two','smirk','none'],
+   ['The Sticky-Note Slime','Covers everything. Reads nothing.','blob','venom','four','none','maw','drool'],
+   ['The Typo Termite','Eats one letter at a time.','spike','bone','four','none','jag','none'],
+   ['The Highlighter Hoarder','Everything is important. Everything.','tall','venom','angry','none','smirk','arms'],
+   ['The Eraser Eater','Rubs out your best sentence.','golem','blood','angry','none','maw','cracks'],
+   ['The Wi-Fi Wisp','Vanishes when you need it.','orb','frost','one','none','yawn','tentacles'],
+   ['The Charger Chomper','Always at 1%.','brute','ember','angry','two','jag','scar'],
+   ['The Scroll Snail','Slow. Sticky. Endless.','blob','moss','three','antlers','smirk','drool'],
+   ['The Nap Gnome','Appears at 3 p.m. sharp.','tall','shadow','sleepy','none','yawn','arms'],
+   ['The Bookmark Bandit','Steals your page. Keeps the spot.','brute','bone','two','ram','smirk','arms'],
+   ['The Rubber-Duck Rascal','Squeaks at your bad ideas.','blob','ember','two','none','smirk','none'],
+   ['The Blank-Page Blob','Stares back at you.','orb','bone','one','none','maw','none'],
+   ['The Pen-Click Pixie','Click. Click. Click.','spike','ghost','two','three','jag','wings'],
+   ['The Skip-Day Skunk','"Just this once," it says.','brute','storm','angry','none','smirk','tentacles'],
+   ['The Last-Minute Larva','Wriggles out the night before.','blob','blood','one','none','maw','scar'],
+  ];
+  function bossArt(i, level, dead, ros){
+    const [name, flavour, body, pal, eyes, horns, mouth, extra] = (ros || BOSS_ROSTER)[i];
+
+    const [c1, c2, c3, glow] = BOSS_PAL[pal], id = 'bg' + (ros ? 'm' : '') + i + '_' + level + (dead ? 'd' : ''), ink = '#0a0f1e';
     let s = `<defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient><radialGradient id="${id}e"><stop offset="0" stop-color="#fff"/><stop offset=".35" stop-color="${glow}"/><stop offset="1" stop-color="${glow}" stop-opacity="0"/></radialGradient><radialGradient id="${id}a"><stop offset="0" stop-color="${glow}" stop-opacity=".45"/><stop offset="1" stop-color="${glow}" stop-opacity="0"/></radialGradient></defs>`;
     s += `<circle cx="60" cy="64" r="${level >= 9 ? 62 : 50}" fill="url(#${id}a)"/>`;
     const fill = `url(#${id})`, st = `stroke="${ink}" stroke-width="3" stroke-linejoin="round"`;
@@ -4328,6 +4362,38 @@
     }
   }
   const bossInfo = (c, ws) => { if (!c.weeks) bossBuild(c); return c.weeks[ws]; };
+  // v147: the mini boss. When the weekly boss dies with at least a day left, a smaller boss takes the days that remain.
+  const bossRange = (c, from, end, tgt, daysNeed, need) => { // progress from `from` to `end` (study only)
+    const ss = new Map(c.subs.map((x) => [x.id, 0])); let hrs = 0, days = 0;
+    for (let x = from; x <= end; x = addDays(x, 1)) {
+      const t = c.sOf(x); hrs += t; if (t >= BOSS_DAYSEC) days++;
+      (c.byDay[x] || []).forEach((se) => weeklySubjectIds(se, c.tmap).forEach((id) => { if (ss.has(id)) ss.set(id, ss.get(id) + se.seconds); }));
+      if (x === c.td && c.tmStudy) weeklySubjectIds(c.tm, c.tmap).forEach((id) => { if (ss.has(id)) ss.set(id, ss.get(id) + c.tmSec); });
+    }
+    const hOk = hrs >= tgt, dOk = days >= daysNeed, sOk = c.subs.every((x) => ss.get(x.id) >= need);
+    return { hrs, days, ss, hOk, dOk, sOk, win: hOk && dOk && sOk };
+  }
+  function bossMini(c, info) {
+    c.minis = c.minis || {}; if (info.ws in c.minis) return c.minis[info.ws];
+    const v = ptv(); let out = null;
+    if (v.mini > 0 && info.win) {
+      const ws = info.ws, last = addDays(ws, 6), lim = c.td < last ? c.td : last;
+      let wd = null; for (let x = ws; x <= lim; x = addDays(x, 1)) { if (bossAt(c, info, x).win) { wd = x; break; } }
+      if (wd && wd < last) {
+        const start = addDays(wd, 1), n = daysBetween(start, last), key = 'm' + ws, tier = bossTierOf(key);
+        const eff = Math.max(0, Math.min(BOSS_LVMAX, info.level + BOSS_TIERS[tier][1])), b = bossBase(c, ws), up = b.hist ? bossUp(eff) : (eff - 1) * 0.05;
+        const per = b.base / 7, target = Math.max(n * 3600, Math.round(per * n * 0.6 * (1 + up) / 900) * 900), need = Math.max(900, Math.round(target * 0.08 / 900) * 900);
+        const r = seedRand('mini' + ws), x = r(), y = r(), z = r(), rareP = Math.min(0.30, 0.15 + 0.02 * eff);
+        const rare = x < rareP, loot = rare ? { rarity: 'rare', kind: y < 0.5 ? 'disc' : 'waiver', amount: 0 } : { rarity: 'common', kind: 'pts', amount: 25 };
+        out = { ws, key, start, end: last, n, tier, eff, target, need, daysNeed: n <= 2 ? n : n - 1, reward: Math.max(0, v.mini + v.miniStep * (eff - 1)), loot, idx: Math.floor(z * MINI_ROSTER.length), level: info.level, wd };
+        out.winDay = null; const l2 = c.td < last ? c.td : last;
+        for (let d = start; d <= l2; d = addDays(d, 1)) { if (bossMiniAt(c, out, d).win) { out.winDay = d; break; } }
+        out.win = !!out.winDay;
+      }
+    }
+    return (c.minis[info.ws] = out);
+  }
+  const bossMiniAt = (c, mi, d) => (d < mi.start ? bossRange(c, mi.start, addDays(mi.start, -1), mi.target, mi.daysNeed, mi.need) : bossRange(c, mi.start, d < mi.end ? d : mi.end, mi.target, mi.daysNeed, mi.need));
   // progress of week `info` counting days ws..d
   function bossAt(c, info, d) {
     const ws = info.ws, end = d < addDays(ws, 6) ? d : addDays(ws, 6), ss = new Map(c.subs.map((x) => [x.id, 0]));
@@ -4344,7 +4410,32 @@
   function bossTray(c) {
     if (!c.weeks) bossBuild(c);
     const used = new Set(live(data.redemptions).filter((r) => r.lootWs).map((r) => r.lootWs));
-    return Object.values(c.weeks).filter((w) => w.win && w.loot.kind !== 'pts' && !used.has(w.ws)).map((w) => ({ ws: w.ws, kind: w.loot.kind, rarity: w.loot.rarity, name: BOSS_LOOT[w.loot.kind][0], icon: BOSS_LOOT[w.loot.kind][1], look: { idx: w.look.idx, name: BOSS_ROSTER[w.look.idx][0] }, level: w.level }));
+    const big = Object.values(c.weeks).filter((w) => w.win && w.loot.kind !== 'pts' && !used.has(w.ws)).map((w) => ({ ws: w.ws, kind: w.loot.kind, rarity: w.loot.rarity, name: BOSS_LOOT[w.loot.kind][0], icon: BOSS_LOOT[w.loot.kind][1], look: { idx: w.look.idx, name: BOSS_ROSTER[w.look.idx][0] }, level: w.level }));
+    const minis = Object.values(c.weeks).map((w) => bossMini(c, w)).filter((m) => m && m.win && m.loot.kind !== 'pts' && !used.has(m.key)).map((m) => ({ ws: m.key, kind: m.loot.kind, rarity: m.loot.rarity, name: BOSS_LOOT[m.loot.kind][0], icon: BOSS_LOOT[m.loot.kind][1], look: { idx: m.idx, name: MINI_ROSTER[m.idx][0] }, level: m.level, mini: true }));
+    return big.concat(minis);
+  }
+  function miniBossCard() {
+    const v = ptv(); if (!(v.boss > 0) || !(v.mini > 0)) return '';
+    const c = bossCtx(), td = c.td, ws = weekStart(td), info = bossInfo(c, ws), mi = info && bossMini(c, info); if (!mi) return '';
+    const b = bossMiniAt(c, mi, td), started = td >= mi.start, locked = started && b.hrs >= 3600, hp = Math.max(0, 100 - b.hrs / mi.target * 100);
+    const goalsLeft = [b.hOk, b.dOk, c.subs.length ? b.sOk : true].filter((x) => !x).length, hpShow = !b.win && goalsLeft ? Math.max(hp, 6) : hp, left = daysBetween(td, mi.end);
+    const row = (ok, text) => `<div class="bs-row ${ok ? 'ok' : ''}"><span>${ok ? '✓' : '○'}</span>${text}</div>`;
+    const tiers = Object.entries(BOSS_TIERS).map(([k, [lab]]) => {
+      const eff = Math.max(0, Math.min(BOSS_LVMAX, mi.level + BOSS_TIERS[k][1])), bb = bossBase(c, ws), up = bb.hist ? bossUp(eff) : (eff - 1) * 0.05, tg = Math.max(mi.n * 3600, Math.round(bb.base / 7 * mi.n * 0.6 * (1 + up) / 900) * 900);
+      return `<button class="bs-tier ${mi.tier === k ? 'on' : ''}" ${locked ? 'disabled' : ''} data-action="mini-tier" data-t="${k}"><b>${lab}</b><span>${short(tg)}</span><em>+${Math.max(0, v.mini + v.miniStep * (eff - 1))}</em></button>`; }).join('');
+    const a = bossArt(mi.idx, Math.min(mi.eff, 6), b.win, MINI_ROSTER), lname = BOSS_LOOT[mi.loot.kind];
+    const lootLine = b.win ? `<div class="bs-loot ${mi.loot.rarity}"><span>${lname[1]}</span><div><b>${mi.loot.rarity.toUpperCase()} loot: ${mi.loot.kind === 'pts' ? '+' + mi.loot.amount + ' bonus points' : lname[0]}</b>${mi.loot.kind === 'pts' ? '' : '<small>Waiting in your Shop</small>'}</div></div>` : '';
+    const when = started ? `${left} ${left === 1 ? 'day' : 'days'} left (to ${fmtShort(mi.end)})` : `Starts ${td === addDays(mi.start, -1) ? 'tomorrow' : fmtShort(mi.start)} · ${mi.n} ${mi.n === 1 ? 'day' : 'days'}`;
+    return `<div class="card boss mini ${b.win ? 'won' : ''}">
+      <h2>🗡️ Mini boss <small>Level ${mi.level} · +${mi.reward}</small></h2>
+      <div class="bs-name ${b.win ? 'bs-dead' : ''}"><div class="bs-panel" style="background:${a.bg}">${a.svg}</div><div class="bs-info"><div class="bs-nm"><b>${esc(a.name)}</b>${locked ? `<span class="bs-tc t-${mi.tier}">${BOSS_TIERS[mi.tier][0]}</span>` : ''}</div><div class="bs-taunt">“${esc(a.flavour)}”</div><div class="note">Left over from the weekly boss · ${when}</div></div></div>
+      ${locked ? '' : `<div class="bs-tiers" title="Pick the mini boss difficulty">${tiers}</div><div class="note" style="margin:-4px 0 10px">Pick your difficulty. It locks once you study an hour in its days.</div>`}
+      <div class="bs-hp" title="Boss health"><i style="width:${hpShow}%"></i><span>${b.win ? 'Defeated' : !started ? 'Not started' : hp <= 0 ? `Almost dead · ${goalsLeft} ${goalsLeft === 1 ? 'goal' : 'goals'} left` : Math.round(hp) + '% health left'}</span></div>
+      ${row(b.hOk, `Study <b>${short(b.hrs)}</b> of <b>${short(mi.target)}</b>`)}
+      ${row(b.dOk, `Study 1h+ on <b>${Math.min(b.days, mi.daysNeed)}</b> of ${mi.daysNeed} ${mi.daysNeed === 1 ? 'day' : 'days'}`)}
+      ${c.subs.length ? `<div class="bs-row ${b.sOk ? 'ok' : ''}"><span>${b.sOk ? '✓' : '○'}</span><div>Every subject at least <b>${short(mi.need)}</b><div class="gl-chips" style="margin-top:6px">${c.subs.map((x) => { const got = b.ss.get(x.id), ok = got >= mi.need; return `<span class="${ok ? 'ok' : 'no'}">${ok ? '✓' : ''} ${esc(x.name)}</span>`; }).join('')}</div></div></div>` : ''}
+      ${b.win ? `<div class="bs-win">Mini boss defeated! +${mi.reward} points</div>${lootLine}` : ''}
+    </div>`;
   }
   function bossCard() {
     const v = ptv(); if (!(v.boss > 0)) return '';
@@ -4367,7 +4458,7 @@
       ${row(b.hOk, `Study <b>${short(b.hrs)}</b> of <b>${short(info.target)}</b>`)}
       ${row(b.dOk, `Study 1h+ on <b>${Math.min(b.days, BOSS_DAYS)}</b> of ${BOSS_DAYS} days`)}
       ${c.subs.length ? `<div class="bs-row ${b.sOk ? 'ok' : ''}"><span>${b.sOk ? '✓' : '○'}</span><div>Every subject at least <b>${short(info.need)}</b><div class="gl-chips" style="margin-top:6px">${c.subs.map((x) => { const got = b.ss.get(x.id), ok = got >= info.need; return `<span class="${ok ? 'ok' : 'no'}">${ok ? '✓' : '✗'} ${esc(x.name)}${ok ? '' : ' · ' + short(info.need - got) + ' left'}</span>`; }).join('')}</div></div></div>` : ''}
-      ${b.win ? `<div class="bs-win">Defeated! +${info.reward} points${info.level < BOSS_LVMAX ? ' · level up next week' : ''}</div>${lootLine}` : `<div class="note">${left} ${left === 1 ? 'day' : 'days'} left${!b.hOk ? ` · about <b>${short(Math.round(perDay))}</b> a day to finish the hours` : ''}</div>`}
+      ${b.win ? `<div class="bs-win">Defeated! +${info.reward} points${info.level < BOSS_LVMAX ? ' · level up next week' : ''}</div>${lootLine}${bossMini(c, info) ? '<div class="note">🗡️ A mini boss is waiting for the rest of the week, just below.</div>' : ''}` : `<div class="note">${left} ${left === 1 ? 'day' : 'days'} left${!b.hOk ? ` · about <b>${short(Math.round(perDay))}</b> a day to finish the hours` : ''}</div>`}
       ${li && c.weeks[lastWs] && addDays(lastWs, 6) >= c.first ? `<div class="note bs-last">Last week: ${li.win ? 'defeated ✓' : `not beaten (${short(bossAt(c, li, addDays(lastWs, 6)).hrs)} of ${short(li.target)}) · level ${info.level}`}</div>` : ''}
     </div>`;
   }
@@ -4376,7 +4467,7 @@
   function lootItems() {
     const g = new Map();
     const add = (key, o) => { const x = g.get(key) || { key, n: 0, ids: [], ...o }; x.n++; if (o.id) x.ids.push(o.id); if (o.ws) (x.wss = x.wss || []).push(o.ws); g.set(key, x); };
-    bossTray(bossCtx()).forEach((t) => add('boss:' + t.kind, { icon: t.icon, name: t.name, from: 'Boss loot', rarity: t.rarity, ws: t.ws }));
+    bossTray(bossCtx()).forEach((t) => add('boss:' + t.kind, { icon: t.icon, name: t.name, from: t.mini ? 'Mini boss loot' : 'Boss loot', rarity: t.rarity, ws: t.ws }));
     const rwByName = new Map(live(data.rewards).map((r) => [r.name, r]));
     lootPending().forEach((x) => { const nm = x.lootName || String(x.name || '').replace(/ \(chain prize\)$/, ''), rw = rwByName.get(nm); add('chain:' + nm, { icon: rw ? rwIcon(rw) : '🎁', name: nm, from: 'Chain loot', rarity: x.rar && x.rar !== 'Common' ? x.rar.toLowerCase() : '', id: x.id }); });
     return [...g.values()];
@@ -4562,6 +4653,7 @@
         }
         const ws = weekStart(d);
         if (v.boss > 0) { const bi = bossInfo(bc, ws); if (bi) { const bw = bossAt(bc, bi, d); if (bw.win && !(d > ws && bossAt(bc, bi, addDays(d, -1)).win)) { add(bi.rematch ? 'Weekly boss defeated (rematch x1.5)' : 'Weekly boss defeated', bi.reward, 'earn'); if (bi.loot.kind === 'pts') add('Boss loot: bonus points', bi.loot.amount, 'earn'); } } }
+        if (v.mini > 0 && v.boss > 0) { const bi = bossInfo(bc, ws), mi = bi && bossMini(bc, bi); if (mi && mi.winDay === d) { add('Mini boss defeated', mi.reward, 'earn'); if (mi.loot.kind === 'pts') add('Mini boss loot: bonus points', mi.loot.amount, 'earn'); } }
         if (finished && parseYmd(d).getDay() === 0 && ws >= start) {
           if (v.perfectWeek > 0 && goal > 0) {
             let met = 0, ok = true; for (let x = ws; x <= d; x = addDays(x, 1)) { if (sOf(x) >= goalSecOn(x)) met++; else if (!isRest(x)) ok = false; }
@@ -5180,6 +5272,7 @@
       <div class="stack">
         ${header}
         ${bossCard()}
+        ${miniBossCard()}
         ${goalsCard}
         <div class="grid">
           <div class="stack">${blkCardHtml()}${loanCard}</div>
@@ -5463,7 +5556,7 @@
       }
     }
     if (day) { const on = (ms) => ms === undefined || ymd(new Date(ms)) === day; for (let i = log.length - 1; i >= 0; i--) if (!on(log[i].ms)) log.splice(i, 1); for (let i = events.length - 1; i >= 0; i--) if (!on(events[i].t)) events.splice(i, 1); }
-    return { k, acc, events, cleans, parts, log, maxK, doneN, paid: false, lastEn: last, late, done: false, closed, emUsed: emN >= ROUND_EM_N, emN, emSec, emActive: !!(tmLive && tmLive.emergency), bank, bankLeft, allow: allowSec(bank), bankOn: true, safeAt };
+    return { k, acc, events, cleans, parts, log, maxK, doneN, paid: false, lastEn: last, late, done: false, closed, emUsed: emN >= ROUND_EM_N, emN, emSec, emActive: !!(tmLive && tmLive.emergency), bank, bankLeft, allow: allowSec(bank), bankOn: true, safeAt, dirty };
   }
   // routine logging: small rewards for categories that have "earn" set (meals, shower...), capped per day
   function routineInfo(sessList, tmLive) {
@@ -5543,8 +5636,16 @@
   function chainCardHtml(pts) {
     const r = roundNow(), t = data.timer, td = todayStr(), open = chainOpen(), st = chainStats();
     const how = { late: 'chain ended', break: 'break', emergency: 'emergency break', skip: 'break skipped', routine: 'shower / meal', restored: 'chain restored', last: 'last round', done: 'hour done' };
+    const kSeen = {}, prizes = live(data.redemptions).filter((x) => x.chainPrize);
+    const lootOf = (e) => { // v146: the chain loot dropped at this round
+      const n = kSeen[e.k] = (kSeen[e.k] || 0) + 1;
+      const x = prizes.find((p) => p.prizeKey === `${td}:${e.k}:${n - 1}`) || prizes.find((p) => p.chainPrize === e.k && (p.updatedAt || 0) >= e.st - 60000 && (p.updatedAt || 0) <= e.en + 600000);
+      if (!x || x.noPrize) return '';
+      const nm = x.lootName || String(x.name || '').replace(/ \(chain prize\)$/, '');
+      return ` · 🎁 ${esc(nm)}${x.rar && x.rar !== 'common' ? ` (${esc(x.rar)})` : ''}${x.pending ? '' : ' ✓'}`;
+    };
     const rows = r.log.map((e) => e.t === 'round'
-      ? `<div class="d">Round ${e.k} · ${short(e.min)}${e.pts ? ` · +${e.pts}` : ''}<small>${hhmm(e.st)}–${hhmm(e.en)} · ${how[e.how] || 'break'}</small></div>`
+      ? `<div class="d">Round ${e.k} · ${short(e.min)}${e.pts ? ` · +${e.pts}` : ''}${lootOf(e)}<small>${hhmm(e.st)}–${hhmm(e.en)} · ${how[e.how] || 'break'}</small></div>`
       : `<div class="x">Chain ended · ${e.why === 'mid' ? `away ${e.gapMin} min in the middle of Round ${e.k}` : `back ${e.gapMin} min late (limit ${e.lim || 15})`}<small>${hhmm(e.last)} · Round ${e.k} lost${e.restorable ? ' · you can restore it' : ''}</small></div>`).join('');
     let sub;
     if (r.emActive) sub = r.lastEn ? `Emergency break · back by ${hhmm(r.lastEn + emSecOf(r) * 1000)}` : 'Emergency break';
@@ -5571,7 +5672,8 @@
     }
     const btns = [];
     if (t && (t.roundBreak || t.emergency)) btns.push('<button class="btn sm primary" data-action="back-study">Back to studying</button>');
-    if (t && isStudyTimer(t) && (r.bankOn || (!r.done && r.acc >= ROUND_EARLY_FROM))) btns.push(`<button class="btn sm" data-action="break-now">☕ ${r.bankOn ? 'Take a break' : 'Break now'}</button>`);
+    if (t && isStudyTimer(t) && !t.roundBreak && !t.emergency) btns.push(`<button class="btn sm" data-action="break-now">☕ ${r.bankOn ? 'Take a break' : 'Break now'}</button>`);
+    if (t && t.roundBreak && !t.emergency) btns.push('<button class="btn sm" data-action="break-change">☕ Change break</button>');
     if (emergencyOk()) btns.push(`<button class="btn sm" data-action="emergency">🚿 ${emLabel()}</button>`);
     if (t && isStudyTimer(t) && lastRoundOk()) btns.push('<button class="btn sm" data-action="last-round">🏁 Last round</button>');
     const earned = r.events.reduce((n, e) => n + e.pts, 0);
@@ -5674,14 +5776,14 @@
     });
     return acts;
   }
-  function roundDialog(t, early) {
+  function roundDialog(t, early, change) {
     const r = ui.round = ui.round || { snooze: 0, untilStop: null }, rs = roundNow(), acts = breakActs();
     r.snooze = Date.now() + 600000;
     if (!early && soundOn('breakOffer')) ting();
     let sel = 0;
     const bankMin = Math.floor(rs.bank / 60), allowM = Math.round(rs.allow / 60);
     const lens = acts.map((x) => (rs.bankOn && x.kind !== 'cat') ? Math.min(10, Math.max(5, bankMin)) : x.len);
-    const title = rs.bankOn ? 'Take a break' : early ? `Round ${rs.k}: take the break now?` : `${rs.k === 1 ? '1 hour' : 'Round ' + rs.k} of study done`;
+    const title = change ? 'Change your break' : rs.bankOn ? 'Take a break' : early ? `Round ${rs.k}: take the break now?` : `${rs.k === 1 ? '1 hour' : 'Round ' + rs.k} of study done`;
     const nx = roundPts(rs.k + 1);
     const intro = rs.bankOn ? `Break bank: <b>${Math.floor(rs.bank / 60)} min</b>. Be back within <b>${Math.round(rs.allow / 60)} min</b> to keep your chain${rs.k < 2 ? ' (it starts once you finish Round 1)' : ''}. Pick how you want to recharge.` : `You have studied <b>${short(rs.acc)}</b> this round. ${early ? (rs.acc >= ROUND_EARLY ? 'Taking the break now <b>counts it as a full round</b>. ' : 'Taking the break now keeps your minutes if you are back within 15 minutes. ') : ''}${rs.paid ? `It is already paid${roundPts(rs.k) ? ` (+${roundPts(rs.k)})` : ''}. ` : ''}Pick how you want to recharge.`;
     const start = () => {
@@ -5708,11 +5810,15 @@
         <div class="bk-tl"><div><i class="a"></i><b>${hhmm(now)}</b>now</div><u class="a"></u><div><i class="a"></i><b>${hhmm(end)}</b>break ends</div><u></u><div><i class="g"></i><b>${hhmm(dlm)}</b>back by</div></div>
         <div class="bk-cush ${cush < 0 ? 'bad' : ''}">${cush > 0 ? `${cush} min of cushion after the break` : cush === 0 ? 'back right when it ends' : 'longer than your allowance'}</div>`;
     };
+    const v0 = ptv(), pzBits = [];
+    if (v0.pauseFee > 0) pzBits.push(`⏸ A break is not a pause: no fee (pausing costs ${v0.pauseFee} pt${v0.pauseFee === 1 ? '' : 's'} a minute).`);
+    if (v0.cleanBonus > 0 && rs.bankOn && rs.dirty !== undefined) pzBits.push(rs.dirty ? '✨ You paused in this round, so it will not earn the clean-round bonus.' : `✨ No pause so far this round: finish it without pausing for +${v0.cleanBonus}.`);
+    const pzNote = pzBits.length ? `<div class="bk-pz">${pzBits.map((x) => `<span>${x}</span>`).join('')}</div>` : '';
     const draw = () => {
       const a = acts[sel], L = lens[sel], now = Date.now(), end = now + L * 60000, dl = (rs.lastEn || now) + (rs.bankOn ? (a.kind === 'active' && lens[sel] >= 5 ? rs.allow + Math.min(ROUND_WORK_FREE, lens[sel] * 60) : a.long ? Math.max(ROUND_EM_MAX, rs.allow) : rs.allow) : (a.long ? ROUND_EM_MAX : ROUND_RET)) * 1000;
       const extra = [];
       if (t && !early) extra.push(['keep', 'Keep going: finish this block first']);
-      if (t && early) extra.push(['keep', 'Keep studying']);
+      if (t && early) extra.push(['keep', change ? 'Keep this break' : 'Keep studying']);
       if (!early) extra.push(['ask', 'Ask again in 10 min']);
       if (lastRoundOk()) extra.push(['last', 'This is my last round']);
       if (emergencyOk()) extra.push(['em', emLabel(), 'em']);
@@ -5720,6 +5826,7 @@
         <div class="overlay" data-action="modal-bg"><div class="modal bk" role="dialog" aria-label="${esc(title)}">
           <h3>${esc(title)}</h3>
           <p class="note bk-intro">${intro}</p>
+          ${pzNote}
           <div class="bk-row">${acts.map((x, i) => `<button type="button" class="bk-c ${i === sel ? 'on' : ''}" data-bk="${i}" title="${esc(x.name)}" aria-label="${esc(x.name)}"><span>${esc(x.icon)}</span>${x.pts ? `<i>+${x.pts}</i>` : ''}</button>`).join('')}</div>
           <div class="bk-det">
             <h4>${esc(a.icon)} ${esc(a.name)}</h4>
@@ -6055,6 +6162,7 @@
       if (t) softDelete(t, `Deleted template "${t.name}"`);
     },
     // --- rewards
+    'mini-tier': (el) => { const c = bossCtx(), info = bossInfo(c, weekStart(c.td)), mi = info && bossMini(c, info); if (!mi) return; if (c.td >= mi.start && bossMiniAt(c, mi, c.td).hrs >= 3600) return; const st = data.settings; st.boss = st.boss || { tiers: {} }; st.boss.tiers = st.boss.tiers || {}; st.boss.tiers[mi.key] = el.dataset.t; touch(st); persist(true); render(); },
     'boss-tier': (el) => { const c = bossCtx(), info = bossInfo(c, weekStart(c.td)); if (!info || bossAt(c, info, c.td).hrs >= 3600) return; const st = data.settings; st.boss = st.boss || { tiers: {} }; st.boss.tiers = st.boss.tiers || {}; st.boss.tiers[info.ws] = el.dataset.t; touch(st); persist(true); render(); },
     'loot-use': (el) => el.dataset.ws ? bossUse(el.dataset.ws) : lootUseChain(el.dataset.id),
     'shop-open': () => { ui.page = 'shop'; render(); $('#main').scrollTop = 0; },
@@ -6289,9 +6397,10 @@
       choiceModal('Restore your chain?', `<p style="line-height:1.55">Pay <b>${price} points</b> to keep your chain going (after a late return, or after you closed it with Last round). You will be on <b>Round ${k + 1}</b>. You can restore as often as the daily limit in Points settings allows (no limit by default).</p>`, [{ label: 'Cancel' }, { label: `Pay ${price} points`, cls: 'primary', fn: () => restoreChain(after, k, gapMin, lim) }]);
     },
     'break-now': () => {
-      const t = data.timer, r = roundNow(); if (!t || !isStudyTimer(t) || (!r.bankOn && (r.done || r.acc < ROUND_EARLY_FROM))) return;
+      const t = data.timer; if (!t || !isStudyTimer(t) || t.roundBreak || t.emergency) return;
       roundDialog(t, true);
     },
+    'break-change': () => { const t = data.timer; if (!t || !t.roundBreak || t.emergency) return; roundDialog(t, true, true); },
     'need-longer': () => {
       const t = data.timer, r = roundNow(); if (!t || !t.roundBreak || r.emUsed || r.closed) { toast('Emergency break is not available'); return; }
       t.roundBreak = false; t.emergency = true; t.mode = 'countdown'; t.targetSec = emLen(r.emN); t.backAsked = false; t.alerted = false; data.timerUpdatedAt = Date.now(); persist(true); render(); toast(`Switched to emergency break ${r.emN + 1} of ${ROUND_EM_N}: ${emLen(r.emN) / 60} min, chain safe`);

@@ -1442,3 +1442,9 @@ html:has(body.focus-lock), body.focus-lock, body.focus-lock #main { overflow: hi
 
 /* v142 extension download button */
 .ext-dl { text-decoration: none; margin-left: auto; margin-right: 26px; white-space: nowrap; }
+
+.bk-pz { display: flex; flex-direction: column; gap: 4px; margin: -8px 0 14px; font-size: 12.5px; color: #475569; text-align: center; }
+.bk-pz span { background: #f8fafc; border-radius: 10px; padding: 5px 10px; }
+.boss.mini .bs-panel { width: 96px; height: 96px; border-radius: 16px; }
+.boss.mini .bs-panel .bs-svg { width: 88px; height: 88px; }
+.boss.mini .bs-info b { font-size: 16px; }
