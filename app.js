@@ -761,7 +761,25 @@
   const blkRaw = (k) => { const y = (data && data.settings && data.settings[k]) || {}; return { on: !!y.on, until: +y.until || 0 }; };
   const ytRaw = () => blkRaw('yt');
   const blkInfo = (k) => { const y = blkRaw(k), left = y.until - Date.now(); return { on: y.on, unlocked: y.on && left > 0, left: Math.max(0, left), until: y.until }; };
-  const blkPub = (k) => { const y = blkRaw(k); return k === 'cl' ? { on: y.on, until: y.until, study: !!ptv().claudeStudy } : { on: y.on, until: y.until }; };
+  const ytPagePrice = () => { const v = ptv(); return v.ytPrice > 0 ? Math.max(1, Math.round(v.ytPrice * v.ytPagePct / 100)) : 0; };
+  const blkPub = (k) => { const y = blkRaw(k); return k === 'cl' ? { on: y.on, until: y.until, study: !!ptv().claudeStudy } : { on: y.on, until: y.until, pagePrice: ytPagePrice(), mins: ptv().ytMin }; };
+  // v137: buying YouTube from the extension's block page. The extension drops a request in localStorage ('studytracker-buy'); the app charges the points and answers in 'studytracker-buyres'.
+  function ytBuyPoll() {
+    let req = null, res = null;
+    try { req = JSON.parse(localStorage.getItem('studytracker-buy') || 'null'); res = JSON.parse(localStorage.getItem('studytracker-buyres') || 'null'); } catch (e) { return; }
+    if (!req || !req.id || Date.now() - (req.at || 0) > 30000 || (res && res.id === req.id)) return;
+    const put = (o) => { try { localStorage.setItem('studytracker-buyres', JSON.stringify(Object.assign({ id: req.id }, o))); } catch (e) { /* private mode */ } };
+    put({ ok: null }); // claim it first so a second open tab does not charge twice
+    const v = ptv(), price = ytPagePrice(), y = blkInfo('yt'), pts = computePoints();
+    if (req.site !== 'yt') { put({ ok: false, msg: 'Not available for this site' }); return; }
+    if (!y.on) { put({ ok: false, msg: 'The YouTube blocker is switched off in the app' }); return; }
+    if (pts.debt > 0) { put({ ok: false, msg: 'Repay your loan first' }); return; }
+    if (pts.A < price) { put({ ok: false, msg: `Not enough points: you have ${pts.A}, it costs ${price}` }); return; }
+    if (price > 0) { data.redemptions.push(touch({ id: uid(), rewardId: 'yt', name: `YouTube unlock (${v.ytMin} min, block page)`, cost: price, date: todayStr(), ytUnlock: true })); ptLog(`YouTube unlocked for ${v.ytMin} min from the block page (${price} points)`); }
+    data.settings.yt = Object.assign({ on: true, until: 0 }, data.settings.yt, { until: Math.max(Date.now(), y.until) + v.ytMin * 60000 }); touch(data.settings);
+    persist(true); render(); toast(`YouTube unlocked for ${v.ytMin} min (${price} points)`);
+    put({ ok: true, msg: `Unlocked for ${v.ytMin} min · ${price} points paid` });
+  }
   const blkKey = () => ['yt', 'cl'].map((k) => { const y = blkRaw(k); return y.on + ':' + (y.until > Date.now() ? y.until : 0); }).join('|') + ':' + (ptv().claudeStudy ? 1 : 0);
   const mmss = (ms) => { const t = Math.ceil(ms / 1000), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), x = t % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
   const studyNow = () => !!(data.timer && isStudyTimer(data.timer));
@@ -819,7 +837,7 @@
     try { localStorage.setItem('studytracker-focus', JSON.stringify({ on, at: now, topic, chain, yt: blkPub('yt'), cl: blkPub('cl') })); } catch (e) { /* private mode */ }
   }
   function tick() {
-    ytRestSync(); focusPublish(); ytTick();
+    ytRestSync(); ytBuyPoll(); focusPublish(); ytTick();
     const t = data && data.timer;
     const mini = $('#mini');
     const nowMs = Date.now();
@@ -1283,7 +1301,7 @@
         .sort((x, y) => y.sec - x.sec);
     }
     const work = list.filter(isWork);
-    if (mode === 'subject') return subjectGroups(list, !!incOther).map((g) => ({ id: g.id, name: g.name, sec: g.sec, color: g.color }));
+    if (mode === 'subject') return subjectGroups(list, !!incOther).map((g) => ({ id: g.id, name: g.name, sec: g.sec, color: g.color, tp: g.id === '_none' ? g.topics.map((t) => t.name) : null }));
     const map = new Map();
     work.forEach((s) => { const k = s.topic.toLowerCase(), e = map.get(k) || { name: s.topic, sec: 0 }; e.sec += s.seconds; map.set(k, e); });
     const rows = [...map.values()].sort((x, y) => y.sec - x.sec);
@@ -1390,14 +1408,14 @@
   function sumCards(slices, total, withIcon) {
     return slices.map((x, i) => `<div class="sm-c ${i === 0 && slices.length % 2 === 1 ? 'wide' : ''}" style="--c:${x.color}">
         <span class="sm-ic">${withIcon && x.id ? stIcon(catIconKey(cat(x.id)), 18) : '<i></i>'}</span>
-        <div><b>${short(x.sec)}</b><span class="nm" title="${esc(x.name)}">${esc(x.name)}</span><span class="mt">${total ? Math.round(x.sec / total * 100) : 0}%${x.n ? ` · ${x.n} ${x.n === 1 ? 'session' : 'sessions'}` : ''}</span></div></div>`).join('');
+        <div><b>${short(x.sec)}</b><span class="nm" title="${esc(x.name)}">${esc(x.name)}</span><span class="mt">${total ? Math.round(x.sec / total * 100) : 0}%${x.tp && x.tp.length ? ` · ${esc(x.tp.slice(0, 3).join(', '))}${x.tp.length > 3 ? ` +${x.tp.length - 3}` : ''}` : ''}${x.n ? ` · ${x.n} ${x.n === 1 ? 'session' : 'sessions'}` : ''}</span></div></div>`).join('');
   }
   function summaryCard(d) {
     const sm = ui.sum = ui.sum || { tab: 'type', period: 'day' };
     if (!SUM_TABS.some(([k]) => k === sm.tab)) sm.tab = 'type';
     const [a, b] = sumRange(d, sm.period), sd = sumDataP(d, sm.period), dl = sm.period === 'day' || sm.period === 'shift', today = todayStr(), isToday = d === today;
     const tab = sm.tab, goal = data.settings.dailyGoalMin * 60;
-    const when = sm.period === 'shift' ? (isToday ? 'this shift' : `the shift ending ${fmtShort(d)}`) : dl ? (isToday ? 'today' : fmtShort(d)) : sm.period === 'week' ? (weekStart(today) === a ? 'this week' : `week of ${fmtShort(a)}`) : (today.slice(0, 7) === a.slice(0, 7) ? 'this month' : parseYmd(a).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }));
+    const when = sm.period === 'shift' ? (isToday ? 'this night' : `the night ending ${fmtShort(d)}`) : dl ? (isToday ? 'today' : fmtShort(d)) : sm.period === 'week' ? (weekStart(today) === a ? 'this week' : `week of ${fmtShort(a)}`) : (today.slice(0, 7) === a.slice(0, 7) ? 'this month' : parseYmd(a).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }));
     const slicesAll = donutSlices(sd.sess, { gapBreak: sd.gapBreak }, tab === 'subject' ? 'subject' : tab === 'topic' ? 'topic' : 'type', true); // non-syllabus time shows unless the Hide switch removed it from sd.sess
     const nSess = (name) => sd.sess.filter((s) => s.topic.toLowerCase() === name.toLowerCase()).length;
     let hero = '', sub = '', badge = '', bar = '', body = '';
@@ -1431,7 +1449,7 @@
       let [pa, pb] = sumPrev(d, sm.period);
       const ndays = sd.days.filter((x) => x <= today).length, partial = !dl && ndays < sd.days.length;
       if (partial) pb = addDays(pa, Math.max(0, ndays - 1)); // a week or month still in progress is compared with the same number of days before it
-      const pv = dl ? sumDataP(d, sm.period, true) : sumData(pa, pb), vs = sm.period === 'shift' ? 'the shift before' : dl ? 'yesterday' : sm.period === 'week' ? 'last week' : 'last month';
+      const pv = dl ? sumDataP(d, sm.period, true) : sumData(pa, pb), vs = sm.period === 'shift' ? 'the night before' : dl ? 'yesterday' : sm.period === 'week' ? 'last week' : 'last month';
       const dS = sd.study - pv.study;
       hero = sgnT(dS) === '0m' ? '±0' : sgnT(dS); sub = `of study ${when} vs ${vs}${partial ? ` (first ${ndays} ${ndays === 1 ? 'day' : 'days'})` : ''}`;
       badge = sd.ratio || pv.ratio ? `<span class="sm-badge ${sd.ratio >= pv.ratio ? 'ok' : ''}">${sd.ratio}% study vs break</span>` : '';
@@ -1455,7 +1473,7 @@
     const hideRow = sm.period === 'shift' || hasOut ? `<div class="sm-hide"><span class="sm-rng">${sm.period === 'shift' ? esc(shiftLabel(d)) : ''}${hideOn && sd.hidden ? `${sm.period === 'shift' ? ' · ' : ''}${short(sd.hidden)} non-syllabus hidden` : ''}</span>${hasOut ? `<label class="sm-sw"><input type="checkbox" data-change="sum-hideout" ${hideOn ? 'checked' : ''}><i></i>Hide non-syllabus subjects</label>` : ''}</div>` : '';
     return `<div class="card sum">
       <h2>Summary <small>${sd.entries} ${sd.entries === 1 ? 'entry' : 'entries'}</small></h2>
-      <div class="sm-ctl"><div class="seg sm-per">${[['day', 'Day'], ['shift', 'Shift'], ['week', 'Week'], ['month', 'Month']].map(([k, l]) => `<button class="${sm.period === k ? 'on' : ''}" data-action="sum-period" data-v="${k}">${l}</button>`).join('')}</div></div>
+      <div class="sm-ctl"><div class="seg sm-per">${[['day', 'Day'], ['shift', 'Night'], ['week', 'Week'], ['month', 'Month']].map(([k, l]) => `<button class="${sm.period === k ? 'on' : ''}" data-action="sum-period" data-v="${k}">${l}</button>`).join('')}</div></div>
       <div class="seg sm-tabs">${SUM_TABS.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-action="sum-tab" data-v="${k}">${l}</button>`).join('')}</div>
       ${hideRow}
       ${sd.sess.some((x) => skind(x) !== 'sleep') ? `<div class="sm-hero"><div><div class="sm-big">${hero}</div><div class="sm-sub">${sub}</div></div>${badge}</div>
@@ -2564,8 +2582,12 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 134, APP_DATE = '11 Dec 2026';
+  const APP_VERSION = 138, APP_DATE = '11 Dec 2026';
   const CHANGELOG = [
+    [138, '12 Dec', 'New bonus for night shifts: Held out till morning (+15). Log a sleep of 4+ hours that starts between 8 am and 2 pm, with no sleep earlier that night. It also shows in Today\'s earners. Points, window and minimum sleep are in Points settings.'],
+    [137, '12 Dec', 'YouTube block page (needs extension v1.5): it now says "YouTube blocked" with lines about YouTube being the biggest time waster, and has a button to unlock YouTube for 30 minutes at 25% of the normal price, paid straight from your points (needs a Study Tracker tab open). The percent is in Points settings.'],
+    [136, '12 Dec', 'Summary, Subject view: the No subject card now lists the topics inside it (e.g. "· Novel, quadratic"), so you can find them and put them under a subject.'],
+    [135, '12 Dec', 'Summary: the Shift view is now called Night.'],
     [134, '12 Dec', 'New Website blocker card on the Rewards page (above Loan) with the YouTube and Claude switches. Only the YouTube blocker stays on the timer card.'],
     [133, '12 Dec', 'Claude blocker next to the YouTube one (needs extension v1.4): its own switch, pay-to-unlock, a "Claude unlock · 15 min" reward, and Points settings for the price, minutes and whether it stays open while you study (off by default).'],
     [132, '12 Dec', 'Shop: three YouTube unlock rewards (5, 15 and 30 minutes) that open YouTube for that long while the YouTube blocker is on. Their prices are the same as the Points settings, so changing one changes the other.'],
@@ -2722,6 +2744,7 @@
       ${sec('Sleep', [
         `Logging sleep earns <b>+${v.sleep}</b>.`,
         ...(v.tenMin > 0 ? [`<b>Just 10 minutes:</b> the <b>⚡ Just 10 minutes</b> button on the start card starts a study timer with no pressure: stop any time and nothing is lost. Reaching 10 minutes earns <b>+${v.tenMin}</b> (up to ${v.tenMax} times a day). After that it is a normal study session.`] : []),
+        ...(v.heldBonus > 0 ? [`<b>Held out till morning (night shift):</b> log a sleep of at least <b>${v.heldMinH} hours</b> that starts between <b>${clock12(v.heldFrom)}</b> and <b>${clock12(v.heldTo)}</b>, with no other sleep that night, and earn <b>+${v.heldBonus}</b> once a day. Falling asleep earlier means no bonus, with no penalty.`] : []),
         ...(v.bedBonus > 0 ? [`<b>Early bedtime:</b> a sleep entry that starts between 6 pm and <b>${clock12(v.bedBy)}</b> and lasts at least <b>${v.bedMinH} hours</b> earns another <b>+${v.bedBonus}</b>, once a day. A later bedtime earns nothing extra, and there is no penalty for it.`] : [])])}
       ${sec('Pauses', [
         `Your pause budget is <b>${st.pauseBudget || 0} minutes per hour</b> of session (0 means off), and you get a reminder when a single pause lasts <b>${st.longPause || 0} minutes</b>.`,
@@ -4056,15 +4079,22 @@
   const blockPtsFor = (d, b, v, cfg) => d >= (cfg.blockFrom || '0000-00-00') ? Math.min(v.blockM * 3, Math.max(1, Math.round(v.blockM * blockDur(b) / 60))) : v.blockM;
   // early bedtime: a sleep entry that starts in the evening (from 6 pm) up to the cutoff after midnight, and lasts long enough
   const clock12 = (m) => { m = ((m % 1440) + 1440) % 1440; const h = Math.floor(m / 60), mm = m % 60; return `${h % 12 || 12}${mm ? ':' + String(mm).padStart(2, '0') : ''} ${h < 12 ? 'am' : 'pm'}`; };
+  // v138: "held out till morning": the main sleep starts in the morning window and nothing earlier in the night was slept
+  const todOf = (ms) => { const t = new Date(ms); return t.getHours() * 60 + t.getMinutes(); };
+  const heldOut = (list, v) => {
+    const sl = list.filter((s) => skind(s) === 'sleep');
+    if (!sl.some((s) => s.seconds >= v.heldMinH * 3600 && todOf(s.start) >= v.heldFrom && todOf(s.start) < v.heldTo)) return false;
+    return !sl.some((s) => s.seconds >= 1800 && (todOf(s.start) >= 1080 || todOf(s.start) < v.heldFrom));
+  };
   const bedEarly = (s, v) => { if (skind(s) !== 'sleep' || s.seconds < v.bedMinH * 3600) return false; const t = new Date(s.start), tod = t.getHours() * 60 + t.getMinutes(); return tod >= 1080 || tod < v.bedBy; };
   const PAUSE_FEE_FROM = Date.UTC(2026, 10, 26, 23, 0); // 04:30 IST on 27 Nov 2026: pauses before the fee existed stay free
-  const PT_DEFAULTS = { msR4: 0, msR6: 0, msR8: 0, bigR4: 0.5, bigR6: 1, bigR8: 2, recBonus: 25, tenMin: 5, tenMax: 3, bedBonus: 15, bedBy: 30, bedMinH: 5, pauseFee: 5, ytPrice5: 15, ytPrice15: 30, ytPrice: 50, ytMin: 30, clPrice: 40, clMin: 15, claudeStudy: 0, study30: 10, workout30: 10, workoutMax: 3, moveMin: 20, move: 40, missMove: 10, activeBrk: 5, activeMax: 3, fuel: 5, goal: 50, stretchMin: 540, stretch: 100, plan: 15, loanFee: 25, loanMax: 1500, loanShare: 50, planWindow: 60, earlyFloor: 50, blockH: 30, blockM: 20, blockL: 10, roundBase: 10, roundStep: 5, roundCap: 40, restorePct: 100, restoreMax: 0, restoreStep: 0, routineCap: 10, subjDay: 30, subjMin: 20, missSubject: 5, checkin: 5, journal: 5, sleep: 5, streak3: 20, streak7: 50, streak30: 150, allSubjects: 50, missGoal: 20, missBlock: 10, cap: 30, meditate30: 10, meditateMax: 2, earlyStart: 15, earlyWin: 60, wakeSteady: 10, wakeWin: 30, revise: 10, weak: 15, weakMin: 30, noMiss: 25, boss: 300, weekGoalH: 20, perfectWeek: 100, improve: 30, comeback: 20, comebackMin: 60, streak14: 30, mile50: 50, mile100: 100, mile250: 250, weekReview: 15, mock: 30, mockBeat: 15, discPct: 30 };
+  const PT_DEFAULTS = { msR4: 0, msR6: 0, msR8: 0, bigR4: 0.5, bigR6: 1, bigR8: 2, recBonus: 25, tenMin: 5, tenMax: 3, bedBonus: 15, bedBy: 30, bedMinH: 5, heldBonus: 15, heldFrom: 480, heldTo: 840, heldMinH: 4, pauseFee: 5, ytPrice5: 15, ytPrice15: 30, ytPrice: 50, ytMin: 30, ytPagePct: 25, clPrice: 40, clMin: 15, claudeStudy: 0, study30: 10, workout30: 10, workoutMax: 3, moveMin: 20, move: 40, missMove: 10, activeBrk: 5, activeMax: 3, fuel: 5, goal: 50, stretchMin: 540, stretch: 100, plan: 15, loanFee: 25, loanMax: 1500, loanShare: 50, planWindow: 60, earlyFloor: 50, blockH: 30, blockM: 20, blockL: 10, roundBase: 10, roundStep: 5, roundCap: 40, restorePct: 100, restoreMax: 0, restoreStep: 0, routineCap: 10, subjDay: 30, subjMin: 20, missSubject: 5, checkin: 5, journal: 5, sleep: 5, streak3: 20, streak7: 50, streak30: 150, allSubjects: 50, missGoal: 20, missBlock: 10, cap: 30, meditate30: 10, meditateMax: 2, earlyStart: 15, earlyWin: 60, wakeSteady: 10, wakeWin: 30, revise: 10, weak: 15, weakMin: 30, noMiss: 25, boss: 300, weekGoalH: 20, perfectWeek: 100, improve: 30, comeback: 20, comebackMin: 60, streak14: 30, mile50: 50, mile100: 100, mile250: 250, weekReview: 15, mock: 30, mockBeat: 15, discPct: 30 };
   const PT_LABELS = [
     ['study30', 'Study, per 30 minutes (paid per minute)'], ['workout30', 'Workout, per 30 minutes (paid per minute)'], ['workoutMax', 'Workout: most 30-minute blocks counted per day'], ['moveMin', 'Move goal: minutes of workout in a day'], ['move', 'Move goal reached (workout)'], ['missMove', 'Move goal missed, no workout: penalty (not on rest days)'], ['activeBrk', 'Active break (8+ minutes of workout in a focus-round break): reward'], ['activeMax', 'Active break (workout): most counted per day'], ['fuel', 'Fuel bonus: percent extra on study-minute points on workout days (Move goal reached)'], ['meditate30', 'Meditation, per 30 minutes (paid per minute)'], ['meditateMax', 'Meditation: most 30-minute blocks counted per day'], ['goal', 'Daily goal reached'], ['stretchMin', 'Stretch goal (minutes of study)'], ['stretch', 'Stretch goal reached (bonus on top)'], ['plan', 'Planned the day early'], ['planWindow', 'Plan within this many minutes of waking'], ['earlyFloor', 'Finish a block early: minimum % of the planned time'], ['loanFee', 'Loan fee (%, charged up front)'], ['loanMax', 'Loan: maximum amount'], ['loanShare', 'Loan auto-repay share of daily earnings (%)'],
     ['blockM', 'Study block done: reward per hour of block length (30 min pays half, max 3 hours)'], ['routineCap', 'Routine logging (meals, shower…): maximum points per day'], ['roundBase', 'Focus round 2 reward (1h of study, then a break and back in 15 min)'], ['roundStep', 'Focus rounds: extra for each round after'], ['roundCap', 'Focus rounds: maximum reward'], ['subjDay', 'Every subject studied today: reward'], ['subjMin', 'Minutes of study per subject to count today'], ['missSubject', 'Subject skipped today: penalty each'],
-    ['msR4', 'Chain loot, Round 4: bonus points (0 = prize only)'], ['msR6', 'Chain loot, Round 6: bonus points (0 = prize only)'], ['msR8', 'Chain loot, Round 8 and every 2 rounds after (10, 12, 14…): bonus points (0 = prize only)'], ['bigR4', 'Chain prize at Round 4: total chance (%) of a 1,999+ point reward'], ['bigR6', 'Chain prize at Round 6: total chance (%) of a 1,999+ point reward'], ['bigR8', 'Chain prize at Round 8 and after: total chance (%) of a 1,999+ point reward'], ['recBonus', 'New personal-best chain bonus'], ['tenMin', 'Just 10 minutes: bonus for reaching 10 minutes (0 = off)'], ['tenMax', 'Just 10 minutes: most bonuses per day'], ['checkin', 'Evening check-in'], ['journal', 'Journal entry'], ['sleep', 'Sleep logged'], ['bedBonus', 'Early bedtime bonus (a sleep entry that starts before the cutoff; 0 = off)'], ['bedBy', 'Early bedtime cutoff, in minutes after midnight (30 = 12:30 am)'], ['bedMinH', 'Early bedtime: least hours of sleep that count'],
+    ['msR4', 'Chain loot, Round 4: bonus points (0 = prize only)'], ['msR6', 'Chain loot, Round 6: bonus points (0 = prize only)'], ['msR8', 'Chain loot, Round 8 and every 2 rounds after (10, 12, 14…): bonus points (0 = prize only)'], ['bigR4', 'Chain prize at Round 4: total chance (%) of a 1,999+ point reward'], ['bigR6', 'Chain prize at Round 6: total chance (%) of a 1,999+ point reward'], ['bigR8', 'Chain prize at Round 8 and after: total chance (%) of a 1,999+ point reward'], ['recBonus', 'New personal-best chain bonus'], ['tenMin', 'Just 10 minutes: bonus for reaching 10 minutes (0 = off)'], ['tenMax', 'Just 10 minutes: most bonuses per day'], ['checkin', 'Evening check-in'], ['journal', 'Journal entry'], ['sleep', 'Sleep logged'], ['bedBonus', 'Early bedtime bonus (a sleep entry that starts before the cutoff; 0 = off)'], ['bedBy', 'Early bedtime cutoff, in minutes after midnight (30 = 12:30 am)'], ['bedMinH', 'Early bedtime: least hours of sleep that count'], ['heldBonus', 'Held out till morning (night shift): bonus when your sleep starts in the morning window and you did not sleep earlier that night (0 = off)'], ['heldFrom', 'Held out till morning: window opens, in minutes after midnight (480 = 8 am)'], ['heldTo', 'Held out till morning: window closes, in minutes after midnight (840 = 2 pm)'], ['heldMinH', 'Held out till morning: least hours of sleep that count'],
     ['streak3', '3-day streak'], ['streak7', '7-day streak'], ['streak30', '30-day streak'], ['allSubjects', 'Every subject studied in a week'],
-    ['missGoal', 'Missed goal: maximum penalty'], ['missBlock', 'Missed study block'], ['cap', 'Daily penalty cap'], ['restoreMax', 'Chain restores allowed per day (0 = no limit)'], ['restoreStep', 'Chain restore: price increase for each extra restore the same day, in % (0 = same price every time)'], ['restorePct', 'Chain restore price: % of the next round\'s reward (100 = the same, 50 = half, 0 = free)'], ['pauseFee', 'Pause fee: points per paused minute (study timer, from the 1st full minute; 0 = off)'], ['ytPrice5', 'YouTube unlock reward, 5 minutes: price'], ['ytPrice15', 'YouTube unlock reward, 15 minutes: price'], ['ytPrice', 'YouTube unlock (switch and 30-minute reward): price (0 = free)'], ['clPrice', 'Claude blocker: points to unlock it (switch and 15-minute reward; 0 = free)'], ['clMin', 'Claude blocker: minutes it stays unlocked (switch)'], ['claudeStudy', 'Claude blocker: stay open while a study timer runs (1 = yes, 0 = no)'], ['ytMin', 'YouTube blocker: minutes it stays unlocked before it blocks itself again'],
+    ['missGoal', 'Missed goal: maximum penalty'], ['missBlock', 'Missed study block'], ['cap', 'Daily penalty cap'], ['restoreMax', 'Chain restores allowed per day (0 = no limit)'], ['restoreStep', 'Chain restore: price increase for each extra restore the same day, in % (0 = same price every time)'], ['restorePct', 'Chain restore price: % of the next round\'s reward (100 = the same, 50 = half, 0 = free)'], ['pauseFee', 'Pause fee: points per paused minute (study timer, from the 1st full minute; 0 = off)'], ['ytPrice5', 'YouTube unlock reward, 5 minutes: price'], ['ytPrice15', 'YouTube unlock reward, 15 minutes: price'], ['ytPrice', 'YouTube unlock (switch and 30-minute reward): price (0 = free)'], ['ytPagePct', 'YouTube block page: unlock price as a percent of the normal price (needs the extension and a Study Tracker tab)'], ['clPrice', 'Claude blocker: points to unlock it (switch and 15-minute reward; 0 = free)'], ['clMin', 'Claude blocker: minutes it stays unlocked (switch)'], ['claudeStudy', 'Claude blocker: stay open while a study timer runs (1 = yes, 0 = no)'], ['ytMin', 'YouTube blocker: minutes it stays unlocked before it blocks itself again'],
     ['earlyStart', 'Early start: first study within the window after waking'], ['earlyWin', 'Early start window (minutes after waking)'],
     ['wakeSteady', 'Steady wake time (within the window of your usual week)'], ['wakeWin', 'Steady wake window (minutes)'],
     ['revise', 'Revision: study a topic last covered 3+ days ago (10+ min)'], 
@@ -4465,6 +4495,7 @@
       if (ci && (ci.mood || ci.focus)) add('Evening check-in', v.checkin, 'earn');
       if (((data.journal[d] && data.journal[d].text) || '').trim()) add('Journal entry', v.journal, 'earn');
       if (list.some((s) => skind(s) === 'sleep')) add('Sleep logged', v.sleep, 'earn');
+      if (v.heldBonus > 0 && heldOut(list, v)) add(`Held out till ${clock12(v.heldFrom)}`, v.heldBonus, 'earn');
       if (v.bedBonus > 0 && list.some((s) => bedEarly(s, v))) add(`Early bedtime (before ${clock12(v.bedBy)})`, v.bedBonus, 'earn');
       if (studied && (streakLen === 3 || streakLen === 7 || streakLen === 14 || streakLen === 30)) add(`${streakLen}-day streak`, v['streak' + streakLen], 'earn');
       { // ---- extra earners
@@ -4872,7 +4903,8 @@
     [['checkin', 'Evening check-in', v.checkin, !!(ci && (ci.mood || ci.focus)), 'Rate your mood and focus on the Today page'],
      ['journal', 'Journal entry', v.journal, !!(((data.journal[today] && data.journal[today].text) || '').trim()), 'Write a line in your journal'],
      ['sleep', 'Sleep logged', v.sleep, sess.some((s) => skind(s) === 'sleep'), 'Log last night’s sleep'],
-     ['bedtime', `Bed before ${clock12(v.bedBy)}`, v.bedBonus, sess.some((s) => bedEarly(s, v)), `Log sleep that starts before ${clock12(v.bedBy)} (at least ${v.bedMinH}h)`]].forEach(([id, name, p, ok, note]) => { if (p > 0) push({ id, name, pts: p, state: ok ? 'done' : 'open', note, dn: ok ? 'Done for today' : '' }); });
+     ['bedtime', `Bed before ${clock12(v.bedBy)}`, v.bedBonus, sess.some((s) => bedEarly(s, v)), `Log sleep that starts before ${clock12(v.bedBy)} (at least ${v.bedMinH}h)`],
+     ['held', `Held out till ${clock12(v.heldFrom)}`, v.heldBonus, heldOut(sess, v), `Sleep only after ${clock12(v.heldFrom)} (not before), at least ${v.heldMinH}h`]].forEach(([id, name, p, ok, note]) => { if (p > 0) push({ id, name, pts: p, state: ok ? 'done' : 'open', note, dn: ok ? 'Done for today' : '' }); });
     // 8. streak milestone
     { const cur = streak(), next = [3, 7, 30].find((m) => m > cur);
       if (next && v['streak' + next] > 0) push({ id: 'streak', name: `${next}-day streak`, pts: v['streak' + next], state: 'open', pct: cur / next * 100, note: `${cur} of ${next} days${cur + 1 === next ? ' · study today to get it' : ` · ${next - cur} more day${next - cur === 1 ? '' : 's'}`}`, dots: next <= 10 ? { on: cur, total: next } : null }); }
