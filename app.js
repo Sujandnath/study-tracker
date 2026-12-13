@@ -1894,7 +1894,7 @@
             ${isStudyTimer(t) && (() => { const a = roundNow(); return !t.roundBreak && !t.emergency; })() ? `<button class="linkbtn" data-action="break-now">☕ ${roundNow().bankOn ? 'Take a break' + (roundNow().bank ? ' (bank ' + Math.floor(roundNow().bank / 60) + ' min)' : '') : roundNow().acc >= ROUND_EARLY ? 'Take the break now (round counts)' : 'Take a break now (minutes kept)'}</button>` : ''}
             ${isStudyTimer(t) && lastRoundOk() ? '<button class="linkbtn" data-action="last-round">🏁 Finish as my last round</button>' : ''}
             ${isStudyTimer(t) && emergencyOk() ? `<button class="linkbtn" data-action="emergency">🚿 ${emLabel()}</button>` : ''}
-            ${t.roundBreak && !t.emergency ? '<button class="linkbtn" data-action="break-change">☕ Change break</button>' : ''}
+            ${t.roundBreak && !t.emergency ? '<button class="linkbtn" data-action="break-change">☕ Take a break</button>' : ''}
             ${t.roundBreak && !t.emergency && !roundNow().emUsed ? '<button class="linkbtn" data-action="need-longer">⏱ Need longer? Use emergency break</button>' : ''}
             ${(t.roundBreak || t.emergency) ? '<button class="linkbtn" data-action="skip-break">⏭ Skip break &amp; start studying</button>' : ''}
             ${t.startedAt && !t.backed && elapsedMs(t) < 300000 ? '<span class="late"><span class="note">Started earlier?</span>' + [5, 10, 15].map((m) => `<button data-action="back-start" data-v="${m}">${m} min ago</button>`).join('') + '</span>' : ''}
@@ -2616,8 +2616,9 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 150, APP_DATE = '13 Dec 2026';
+  const APP_VERSION = 151, APP_DATE = '13 Dec 2026';
   const CHANGELOG = [
+    [151, '13 Dec', 'Focus chain card: the break button next to Back to studying is now called Take a break (it was Change break) and opens the break picker, including while you are on a break.'],
     [150, '13 Dec', 'Mini boss is tougher and fairer: the study target is now your average day (last 2 weeks) for each day left on Normal, 115% on Hard and 130% on Brutal. It was about 60% before.'],
     [149, '13 Dec', 'Loot: a Sell button next to Use. Selling a loot item pays what it is listed for in the Shop (the listed price, not one that has risen from recent buying). Undo in Recently redeemed puts it back in your Loot and takes the points back.'],
     [148, '13 Dec', 'Back to studying after a break now asks: continue the topic you left (even if its timetable block has passed) or change topic. It no longer starts the next timetable block by itself.'],
@@ -5695,7 +5696,7 @@
     const btns = [];
     if (t && (t.roundBreak || t.emergency)) btns.push('<button class="btn sm primary" data-action="back-study">Back to studying</button>');
     if (t && isStudyTimer(t) && !t.roundBreak && !t.emergency) btns.push(`<button class="btn sm" data-action="break-now">☕ ${r.bankOn ? 'Take a break' : 'Break now'}</button>`);
-    if (t && t.roundBreak && !t.emergency) btns.push('<button class="btn sm" data-action="break-change">☕ Change break</button>');
+    if (t && t.roundBreak && !t.emergency) btns.push('<button class="btn sm" data-action="break-change">☕ Take a break</button>');
     if (emergencyOk()) btns.push(`<button class="btn sm" data-action="emergency">🚿 ${emLabel()}</button>`);
     if (t && isStudyTimer(t) && lastRoundOk()) btns.push('<button class="btn sm" data-action="last-round">🏁 Last round</button>');
     const earned = r.events.reduce((n, e) => n + e.pts, 0);
