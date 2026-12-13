@@ -2616,8 +2616,9 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 149, APP_DATE = '13 Dec 2026';
+  const APP_VERSION = 150, APP_DATE = '13 Dec 2026';
   const CHANGELOG = [
+    [150, '13 Dec', 'Mini boss is tougher and fairer: the study target is now your average day (last 2 weeks) for each day left on Normal, 115% on Hard and 130% on Brutal. It was about 60% before.'],
     [149, '13 Dec', 'Loot: a Sell button next to Use. Selling a loot item pays what it is listed for in the Shop (the listed price, not one that has risen from recent buying). Undo in Recently redeemed puts it back in your Loot and takes the points back.'],
     [148, '13 Dec', 'Back to studying after a break now asks: continue the topic you left (even if its timetable block has passed) or change topic. It no longer starts the next timetable block by itself.'],
     [147, '13 Dec', 'Mini boss. When the weekly boss is defeated with at least a day left in the week, a smaller boss takes the remaining days: same three goals scaled down, Normal / Hard / Brutal, +100 points at level 1 (+15 per level), loot of +25 points or sometimes a Goal discount or Loan fee waiver. 25 new mini bosses. Rewards are in Point settings.'],
@@ -2749,7 +2750,7 @@
         `Reward: <b>+${v.boss}</b> at level 1, <b>+${BOSS_STEP}</b> more for each level above. Hard wins raise your level by 1, Brutal by 2, Normal keeps it. A loss drops it by 1 (never below 1).`,
         `After a loss the same boss comes back as a <b>rematch</b> worth <b>×1.5</b> points.`,
         `A win drops <b>loot</b>: bonus points, a goal discount, a loan fee waiver, a streak shield or a rest day. Better odds at higher levels, and a rare or better at least every 4th win. Loot waits in the Shop until you use it.`,
-        `<b>Mini boss:</b> if the weekly boss is beaten with at least one day left, a mini boss takes the remaining days (none if it falls on the last day). It has the same three goals scaled to those days, the same Normal / Hard / Brutal choice, pays <b>+${v.mini}</b> at level 1 (<b>+${v.miniStep}</b> per level above) and drops <b>+25 points</b> or sometimes a goal discount or loan fee waiver. Losing it costs nothing.`])}
+        `<b>Mini boss:</b> if the weekly boss is beaten with at least one day left, a mini boss takes the remaining days (none if it falls on the last day). It has the same three goals scaled to those days (study target: your average day for each day left on Normal, 115% Hard, 130% Brutal), the same Normal / Hard / Brutal choice, pays <b>+${v.mini}</b> at level 1 (<b>+${v.miniStep}</b> per level above) and drops <b>+25 points</b> or sometimes a goal discount or loan fee waiver. Losing it costs nothing.`])}
       ${sec('Timetable blocks', [
         `A block counts as done when you study <b>90%</b> of its planned length, or when you mark it complete.`,
         `A block pays <b>${v.blockM} points per hour</b> of its length: 30 minutes pays half, 2 hours pays double, and the most one block pays is <b>${v.blockM * 3}</b> (3 hours). This applies from ${cfg.blockFrom ? fmtLong(cfg.blockFrom) : 'today'}; earlier days paid a flat ${v.blockM}.`,
@@ -4375,6 +4376,8 @@
     const hOk = hrs >= tgt, dOk = days >= daysNeed, sOk = c.subs.every((x) => ss.get(x.id) >= need);
     return { hrs, days, ss, hOk, dOk, sOk, win: hOk && dOk && sOk };
   }
+  const MINI_MULT = { n: 1, h: 1.15, b: 1.3 }; // v150: Normal = 100% of your average day for each day left
+  const miniTarget = (c, ws, n, tier) => Math.max(n * 3600, Math.round(bossBase(c, ws).base / 7 * n * MINI_MULT[tier] / 900) * 900);
   function bossMini(c, info) {
     c.minis = c.minis || {}; if (info.ws in c.minis) return c.minis[info.ws];
     const v = ptv(); let out = null;
@@ -4384,7 +4387,7 @@
       if (wd && wd < last) {
         const start = addDays(wd, 1), n = daysBetween(start, last), key = 'm' + ws, tier = bossTierOf(key);
         const eff = Math.max(0, Math.min(BOSS_LVMAX, info.level + BOSS_TIERS[tier][1])), b = bossBase(c, ws), up = b.hist ? bossUp(eff) : (eff - 1) * 0.05;
-        const per = b.base / 7, target = Math.max(n * 3600, Math.round(per * n * 0.6 * (1 + up) / 900) * 900), need = Math.max(900, Math.round(target * 0.08 / 900) * 900);
+        const target = miniTarget(c, ws, n, tier), need = Math.max(900, Math.round(target * 0.08 / 900) * 900);
         const r = seedRand('mini' + ws), x = r(), y = r(), z = r(), rareP = Math.min(0.30, 0.15 + 0.02 * eff);
         const rare = x < rareP, loot = rare ? { rarity: 'rare', kind: y < 0.5 ? 'disc' : 'waiver', amount: 0 } : { rarity: 'common', kind: 'pts', amount: 25 };
         out = { ws, key, start, end: last, n, tier, eff, target, need, daysNeed: n <= 2 ? n : n - 1, reward: Math.max(0, v.mini + v.miniStep * (eff - 1)), loot, idx: Math.floor(z * MINI_ROSTER.length), level: info.level, wd };
@@ -4423,7 +4426,7 @@
     const goalsLeft = [b.hOk, b.dOk, c.subs.length ? b.sOk : true].filter((x) => !x).length, hpShow = !b.win && goalsLeft ? Math.max(hp, 6) : hp, left = daysBetween(td, mi.end);
     const row = (ok, text) => `<div class="bs-row ${ok ? 'ok' : ''}"><span>${ok ? '✓' : '○'}</span>${text}</div>`;
     const tiers = Object.entries(BOSS_TIERS).map(([k, [lab]]) => {
-      const eff = Math.max(0, Math.min(BOSS_LVMAX, mi.level + BOSS_TIERS[k][1])), bb = bossBase(c, ws), up = bb.hist ? bossUp(eff) : (eff - 1) * 0.05, tg = Math.max(mi.n * 3600, Math.round(bb.base / 7 * mi.n * 0.6 * (1 + up) / 900) * 900);
+      const eff = Math.max(0, Math.min(BOSS_LVMAX, mi.level + BOSS_TIERS[k][1])), tg = miniTarget(c, ws, mi.n, k);
       return `<button class="bs-tier ${mi.tier === k ? 'on' : ''}" ${locked ? 'disabled' : ''} data-action="mini-tier" data-t="${k}"><b>${lab}</b><span>${short(tg)}</span><em>+${Math.max(0, v.mini + v.miniStep * (eff - 1))}</em></button>`; }).join('');
     const a = bossArt(mi.idx, Math.min(mi.eff, 6), b.win, MINI_ROSTER), lname = BOSS_LOOT[mi.loot.kind];
     const lootLine = b.win ? `<div class="bs-loot ${mi.loot.rarity}"><span>${lname[1]}</span><div><b>${mi.loot.rarity.toUpperCase()} loot: ${mi.loot.kind === 'pts' ? '+' + mi.loot.amount + ' bonus points' : lname[0]}</b>${mi.loot.kind === 'pts' ? '' : '<small>Waiting in your Shop</small>'}</div></div>` : '';
