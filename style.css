@@ -1448,3 +1448,6 @@ html:has(body.focus-lock), body.focus-lock, body.focus-lock #main { overflow: hi
 .boss.mini .bs-panel { width: 96px; height: 96px; border-radius: 16px; }
 .boss.mini .bs-panel .bs-svg { width: 88px; height: 88px; }
 .boss.mini .bs-info b { font-size: 16px; }
+
+.lt-acts { display: flex; gap: 6px; align-items: center; flex-shrink: 0; }
+.shop-hist .pos { color: #16a34a; }
