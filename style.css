@@ -1451,3 +1451,13 @@ html:has(body.focus-lock), body.focus-lock, body.focus-lock #main { overflow: hi
 
 .lt-acts { display: flex; gap: 6px; align-items: center; flex-shrink: 0; }
 .shop-hist .pos { color: #16a34a; }
+
+/* v158 OTT blocker */
+.ott-logo { background: #7c3aed; font-size: 14px; }
+.ott-det { margin-top: 10px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: #fff; }
+.ott-det summary { cursor: pointer; font-weight: 700; } .ott-det summary small { color: var(--muted); font-weight: 500; margin-left: 6px; }
+.ott-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.ott-chip { display: inline-flex; align-items: center; gap: 4px; background: var(--blue-soft); color: #1d4ed8; border-radius: 99px; padding: 3px 4px 3px 10px; font-size: 12.5px; font-weight: 600; }
+.ott-chip button { border: 0; background: transparent; color: #64748b; font-size: 16px; line-height: 1; padding: 0 5px; cursor: pointer; }
+.ott-chip button:hover { color: #e11d48; }
+.ott-add { display: flex; gap: 8px; } .ott-add input { flex: 1; min-width: 0; }

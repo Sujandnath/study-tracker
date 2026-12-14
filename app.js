@@ -284,9 +284,9 @@
     if ((inc.timerUpdatedAt || 0) > (out.timerUpdatedAt || 0)) { out.timer = inc.timer || null; out.timerUpdatedAt = inc.timerUpdatedAt; }
     { // v141: the YouTube and Claude blocker states are merged on their own, so another device saving some other setting can no longer switch them off
       const pick = (k) => { const a = out.settings[k], b = inc.settings[k]; return ((b && b.at) || 0) > ((a && a.at) || 0) ? b : (a || b); };
-      const yt = pick('yt'), cl = pick('cl'), fy = out.settings.ytRewards || inc.settings.ytRewards, fc = out.settings.clRewards || inc.settings.clRewards;
+      const yt = pick('yt'), cl = pick('cl'), ott = pick('ott'), fy = out.settings.ytRewards || inc.settings.ytRewards, fc = out.settings.clRewards || inc.settings.clRewards;
       if ((inc.settings.updatedAt || 0) > (out.settings.updatedAt || 0)) out.settings = inc.settings;
-      if (yt) out.settings.yt = yt; if (cl) out.settings.cl = cl;
+      if (yt) out.settings.yt = yt; if (cl) out.settings.cl = cl; if (ott) out.settings.ott = ott;
       if (fy) out.settings.ytRewards = fy; if (fc) out.settings.clRewards = fc;
     }
     return out;
@@ -419,9 +419,9 @@
   // each blocker state carries the time of its last change (.at); a change made here is stamped when it is saved
   const blkSeen = {};
   function blkStamp() {
-    ['yt', 'cl'].forEach((k) => {
+    ['yt', 'cl', 'ott'].forEach((k) => {
       const o = data && data.settings && data.settings[k]; if (!o) return;
-      const j = JSON.stringify({ on: !!o.on, until: o.until || 0, restSeen: o.restSeen || '' }), sn = blkSeen[k];
+      const j = JSON.stringify({ on: !!o.on, until: o.until || 0, restSeen: o.restSeen || '', add: o.add || [], rm: o.rm || [] }), sn = blkSeen[k];
       if (!sn || sn.at !== (o.at || 0)) { blkSeen[k] = { j, at: o.at || 0 }; return; } // first look, or a merge brought in another device's value
       if (sn.j !== j) { o.at = Date.now(); blkSeen[k] = { j, at: o.at }; }
     });
@@ -774,12 +774,16 @@
   // v123: tells the optional "Study Tracker Focus" browser extension whether a study timer is running (it blocks distracting sites only then)
   let focusPub = { on: null, at: 0, topic: '' };
   // v128/133: site blockers (YouTube, Claude). settings.yt / settings.cl = { on, until }: blocking is on when the switch is on and no paid unlock is running. The extension lets YouTube through while a study timer runs (Claude too, if the Points setting says so).
-  const BLK = { yt: { name: 'YouTube', price: 'ytPrice', min: 'ytMin' }, cl: { name: 'Claude', price: 'clPrice', min: 'clMin' } };
+  const BLK = { yt: { name: 'YouTube', price: 'ytPrice', min: 'ytMin' }, cl: { name: 'Claude', price: 'clPrice', min: 'clMin' }, ott: { name: 'OTT', price: 'ottPrice', min: 'ottMin' } };
+  // v158: OTT blocker: one switch for every streaming site. settings.ott = { on, until, add: [sites you added], rm: [default sites you removed] }
+  const OTT_DEFAULT = ['netflix.com', 'primevideo.com', 'hotstar.com', 'jiohotstar.com', 'jiocinema.com', 'sonyliv.com', 'zee5.com', 'tv.apple.com', 'disneyplus.com', 'hulu.com', 'max.com', 'hbomax.com', 'crunchyroll.com', 'mxplayer.in'];
+  const cleanSite = (x) => String(x || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/[\/?#].*$/, '');
+  const ottSites = () => { const o = (data && data.settings && data.settings.ott) || {}, rm = (o.rm || []).map(cleanSite); return [...new Set(OTT_DEFAULT.filter((d) => !rm.includes(d)).concat((o.add || []).map(cleanSite)).filter(Boolean))]; };
   const blkRaw = (k) => { const y = (data && data.settings && data.settings[k]) || {}; return { on: !!y.on, until: +y.until || 0 }; };
   const ytRaw = () => blkRaw('yt');
   const blkInfo = (k) => { const y = blkRaw(k), left = y.until - Date.now(); return { on: y.on, unlocked: y.on && left > 0, left: Math.max(0, left), until: y.until }; };
   const ytPagePrice = () => { const v = ptv(); return v.ytPrice > 0 ? Math.max(1, Math.round(v.ytPrice * v.ytPagePct / 100)) : 0; };
-  const blkPub = (k) => { const y = blkRaw(k); return k === 'cl' ? { on: y.on, until: y.until, study: !!ptv().claudeStudy } : { on: y.on, until: y.until, pagePrice: ytPagePrice(), mins: ptv().ytMin }; };
+  const blkPub = (k) => { const y = blkRaw(k); if (k === 'ott') return { on: y.on, until: y.until, sites: ottSites() }; return k === 'cl' ? { on: y.on, until: y.until, study: !!ptv().claudeStudy } : { on: y.on, until: y.until, pagePrice: ytPagePrice(), mins: ptv().ytMin }; };
   // v137: buying YouTube from the extension's block page. The extension drops a request in localStorage ('studytracker-buy'); the app charges the points and answers in 'studytracker-buyres'.
   function ytBuyPoll() {
     let req = null, res = null;
@@ -797,29 +801,37 @@
     persist(true); render(); toast(`YouTube unlocked for ${v.ytMin} min (${price} points)`);
     put({ ok: true, msg: `Unlocked for ${v.ytMin} min · ${price} points paid` });
   }
-  const blkKey = () => ['yt', 'cl'].map((k) => { const y = blkRaw(k); return y.on + ':' + (y.until > Date.now() ? y.until : 0); }).join('|') + ':' + (ptv().claudeStudy ? 1 : 0);
+  const blkKey = () => ['yt', 'cl', 'ott'].map((k) => { const y = blkRaw(k); return y.on + ':' + (y.until > Date.now() ? y.until : 0); }).join('|') + ':' + (ptv().claudeStudy ? 1 : 0) + ':' + ottSites().join(',');
   const mmss = (ms) => { const t = Math.ceil(ms / 1000), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), x = t % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
   const studyNow = () => !!(data.timer && isStudyTimer(data.timer));
   function blkSub(k) {
     const y = blkInfo(k), v = ptv(), study = studyNow(), B = BLK[k];
-    return !y.on ? `Off. Turn on to block ${B.name}` : y.unlocked ? `Unlocked · <b>${mmss(y.left)}</b> left` : study && (k === 'yt' || v.claudeStudy) ? 'Open while you study' : `Blocked · unlock ${v[B.price]} pts · ${v[B.min]} min`;
+    return !y.on ? `Off. Turn on to block ${B.name}` : y.unlocked ? `Unlocked · <b>${mmss(y.left)}</b> left` : study && (k === 'yt' || (k === 'cl' && v.claudeStudy)) ? 'Open while you study' : `Blocked · unlock ${v[B.price]} pts · ${v[B.min]} min`;
   }
   function blkPillHtml(k) {
     const y = blkInfo(k), B = BLK[k], study = studyNow();
-    return `<div class="yt-pill ${k}-pill ${y.unlocked ? 'open' : ''}" id="${k}-pill" data-k="${y.on}:${y.unlocked}:${study}"><span class="${k === 'yt' ? 'yt-play' : 'cl-logo'}">${k === 'yt' ? '' : '✻'}</span><span class="yt-txt"><b>${B.name} blocker</b><small id="${k}-sub">${blkSub(k)}</small></span><button class="yt-sw ${y.on && !y.unlocked ? 'on' : ''}" data-action="blk-toggle" data-k="${k}" role="switch" aria-checked="${y.on && !y.unlocked}" aria-label="${B.name} blocker"></button></div>`;
+    return `<div class="yt-pill ${k}-pill ${y.unlocked ? 'open' : ''}" id="${k}-pill" data-k="${y.on}:${y.unlocked}:${study}"><span class="${k === 'yt' ? 'yt-play' : k === 'ott' ? 'cl-logo ott-logo' : 'cl-logo'}">${k === 'yt' ? '' : k === 'ott' ? '🎬' : '✻'}</span><span class="yt-txt"><b>${B.name} blocker</b><small id="${k}-sub">${blkSub(k)}</small></span><button class="yt-sw ${y.on && !y.unlocked ? 'on' : ''}" data-action="blk-toggle" data-k="${k}" role="switch" aria-checked="${y.on && !y.unlocked}" aria-label="${B.name} blocker"></button></div>`;
   }
   const ytPillHtml = () => `<div class="blk-pills" id="blk-pills">${blkPillHtml('yt')}</div>`; // only YouTube sits on the timer card
-  const EXT_LATEST = '1.7'; // the version of the extension zip that ships next to the app
+  const EXT_LATEST = '1.8'; // the version of the extension zip that ships next to the app
   const extInstalled = () => { try { const e = JSON.parse(localStorage.getItem('studytracker-ext') || 'null'); return e && e.v && Date.now() - (e.at || 0) < 30000 ? String(e.v) : ''; } catch (x) { return ''; } };
   const verNum = (v) => String(v).split('.').map((n) => parseInt(n, 10) || 0);
   const verOlder = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); } return false; };
   const extStatus = () => { const iv = extInstalled(); return iv ? (verOlder(iv, EXT_LATEST) ? `Installed: v${iv} · <b>update available</b> (v${EXT_LATEST})` : `Installed: v${iv} · up to date`) : `Latest: v${EXT_LATEST}. If you have not installed it yet, download it, unzip it and load the folder in your browser's extensions page (Developer mode → Load unpacked).`; };
+  const ottSitesHtml = () => {
+    const o = (data.settings && data.settings.ott) || {}, sites = ottSites();
+    return `<details class="ott-det" id="ott-det" ${ui.ottOpen ? 'open' : ''}><summary>OTT sites <small>${sites.length} blocked · tap to edit</small></summary>
+      <div class="ott-chips">${sites.map((d) => `<span class="ott-chip">${esc(d)}<button data-action="ott-rm" data-d="${esc(d)}" aria-label="Remove ${esc(d)}" title="Remove">×</button></span>`).join('') || '<span class="note">No sites.</span>'}</div>
+      <div class="ott-add"><input type="text" id="ott-new" placeholder="Add a site, e.g. example.com" autocomplete="off"><button class="btn sm primary" data-action="ott-add">Add</button></div>
+      ${(o.rm || []).length ? `<button class="linkbtn" data-action="ott-reset">Bring back the removed defaults (${o.rm.length})</button>` : ''}</details>`;
+  };
   const blkCardHtml = () => `<div class="card"><h2>Website blocker <small>needs the Study Tracker Focus extension</small><a class="btn sm primary ext-dl" href="StudyTracker-Focus-extension.zip" download="StudyTracker-Focus-extension.zip" title="Download the latest extension (v${EXT_LATEST})">⬇ Extension v${EXT_LATEST}</a></h2>
-      <div class="blk-rows">${blkPillHtml('yt')}${blkPillHtml('cl')}</div>
+      <div class="blk-rows">${blkPillHtml('yt')}${blkPillHtml('cl')}${blkPillHtml('ott')}</div>
+      <div id="ott-sites">${ottSitesHtml()}</div>
       <div class="note" style="margin-top:10px" id="ext-status">${extStatus()}</div>
-      <div class="note" style="margin-top:6px">Switch on to block a site at any time. Tap the switch while it is blocked to pay for a timed unlock, or buy an unlock in the Shop. YouTube stays open while a study timer runs; Claude does not (change that in Points settings).</div></div>`;
+      <div class="note" style="margin-top:6px">Switch on to block a site at any time. Tap the switch while it is blocked to pay for a timed unlock, or buy an unlock in the Shop. YouTube stays open while a study timer runs; Claude (and the OTT sites) do not. Change Claude's in Points settings.</div></div>`;
   function ytTick() {
-    ['yt', 'cl'].forEach((k) => {
+    ['yt', 'cl', 'ott'].forEach((k) => {
       const el = $('#' + k + '-pill'); if (!el) return;
       const y = blkInfo(k);
       if (el.dataset.k !== `${y.on}:${y.unlocked}:${studyNow()}`) { el.outerHTML = blkPillHtml(k); return; }
@@ -865,7 +877,7 @@
     focusPub = { on, at: now, topic, yk };
     let chain = null; // v124: the extension's block page shows where your chain is
     if (on) { try { const r = roundNow(), n = nextLootInfo(r); chain = { round: r.k, lootRound: n.k, lootMin: n.mins }; } catch (e) { /* no chain info */ } }
-    try { localStorage.setItem('studytracker-focus', JSON.stringify({ on, at: now, topic, chain, yt: blkPub('yt'), cl: blkPub('cl') })); } catch (e) { /* private mode */ }
+    try { localStorage.setItem('studytracker-focus', JSON.stringify({ on, at: now, topic, chain, yt: blkPub('yt'), cl: blkPub('cl'), ott: blkPub('ott') })); } catch (e) { /* private mode */ }
   }
   function tick() {
     ytRestSync(); ytBalSync(); ytBuyPoll(); focusPublish(); ytTick();
@@ -2616,8 +2628,9 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 157, APP_DATE = '15 Dec 2026';
+  const APP_VERSION = 158, APP_DATE = '15 Dec 2026';
   const CHANGELOG = [
+    [158, '15 Dec', 'OTT blocker (needs extension v1.8): one switch for Netflix, Prime Video, Hotstar and other streaming sites, with a list you can add to. Pay to unlock like Claude, or give a reward an "Unlocks OTT sites for N hours" setting (works from the Shop and from loot). Update the extension to v1.8.'],
     [157, '15 Dec', 'Made the × remove button on topic lists bigger and darker so it is easy to see.'],
     [156, '15 Dec', 'The × to remove a topic is now always visible (it only showed on hover). Main topics you already studied get a + Timeline button to study them again.'],
     [155, '15 Dec', 'Rolled back to the v153 look (the blue Focus card and new styling were removed).'],
@@ -2802,7 +2815,7 @@
         ...(v.bedBonus > 0 ? [`<b>Early bedtime:</b> a sleep entry that starts between 6 pm and <b>${clock12(v.bedBy)}</b> and lasts at least <b>${v.bedMinH} hours</b> earns another <b>+${v.bedBonus}</b>, once a day. A later bedtime earns nothing extra, and there is no penalty for it.`] : [])])}
       ${sec('Pauses', [
         `Your pause budget is <b>${st.pauseBudget || 0} minutes per hour</b> of session (0 means off), and you get a reminder when a single pause lasts <b>${st.longPause || 0} minutes</b>.`,
-        ...(v.ytPrice >= 0 ? [`<b>YouTube blocker:</b> with the switch on and the extension installed, YouTube is blocked at any time. Pay <b>${v.ytPrice} points</b> to unlock it for <b>${v.ytMin} minutes</b>; it then blocks itself again. It is always open while a study timer runs, and for 24 hours after you use a Rest day. The <b>Claude blocker</b> works the same way (${v.clPrice} points for ${v.clMin} minutes), but stays blocked while you study unless you set that in Points settings.`] : []),
+        ...(v.ytPrice >= 0 ? [`<b>YouTube blocker:</b> with the switch on and the extension installed, YouTube is blocked at any time. Pay <b>${v.ytPrice} points</b> to unlock it for <b>${v.ytMin} minutes</b>; it then blocks itself again. It is always open while a study timer runs, and for 24 hours after you use a Rest day. The <b>Claude blocker</b> works the same way (${v.clPrice} points for ${v.clMin} minutes), but stays blocked while you study unless you set that in Points settings. The <b>OTT blocker</b> (Netflix, Prime Video, Hotstar and the other streaming sites in its list) is always blocked while its switch is on: ${v.ottPrice} points opens it for ${v.ottMin} minutes, and a reward with an "Unlocks OTT sites" time (from the Shop or from loot) opens it for that many hours.`] : []),
         ...(v.pauseFee > 0 ? [`<b>Pause fee:</b> pausing a study timer costs <b>${v.pauseFee} points for every full minute</b> you stay paused. Under a minute is free, and so is any pause you start during <b>Round 1</b> of a chain (no round reward yet, and no break to take). The fee comes out of what you have earned that day and never takes the day below 0, not on a rest day. Emergency breaks and normal breaks are free, and discarding a timer does not charge a fee.`] : [])])}
       ${sec('Rewards and prices', [
         `Points buy rewards. You can borrow up to <b>${v.loanMax.toLocaleString('en-IN')}</b> points: a <b>${v.loanFee}%</b> fee is added once and the debt never grows after that.`,
@@ -4142,14 +4155,14 @@
   };
   const bedEarly = (s, v) => { if (skind(s) !== 'sleep' || s.seconds < v.bedMinH * 3600) return false; const t = new Date(s.start), tod = t.getHours() * 60 + t.getMinutes(); return tod >= 1080 || tod < v.bedBy; };
   const PAUSE_FEE_FROM = Date.UTC(2026, 10, 26, 23, 0); // 04:30 IST on 27 Nov 2026: pauses before the fee existed stay free
-  const PT_DEFAULTS = { goodMult: 2, msR4: 0, msR6: 0, msR8: 0, bigR4: 0.5, bigR6: 1, bigR8: 2, recBonus: 25, tenMin: 5, tenMax: 3, bedBonus: 15, bedBy: 30, bedMinH: 5, heldBonus: 15, heldFrom: 480, heldTo: 840, heldMinH: 4, pauseFee: 5, cleanBonus: 5, ytPrice5: 15, ytPrice15: 30, ytPrice: 50, ytMin: 30, ytPagePct: 25, clPrice: 40, clMin: 15, claudeStudy: 0, study30: 10, workout30: 10, workoutMax: 3, moveMin: 20, move: 40, missMove: 10, activeBrk: 5, activeMax: 3, fuel: 5, goal: 50, stretchMin: 540, stretch: 100, plan: 15, loanFee: 25, loanMax: 1500, loanShare: 50, planWindow: 60, earlyFloor: 50, blockH: 30, blockM: 20, blockL: 10, roundBase: 10, roundStep: 5, roundCap: 40, restorePct: 100, restoreMax: 0, restoreStep: 0, routineCap: 10, subjDay: 30, subjMin: 20, missSubject: 5, checkin: 5, journal: 5, sleep: 5, streak3: 20, streak7: 50, streak30: 150, allSubjects: 50, missGoal: 20, missBlock: 10, cap: 30, meditate30: 10, meditateMax: 2, earlyStart: 15, earlyWin: 60, wakeSteady: 10, wakeWin: 30, revise: 10, weak: 15, weakMin: 30, noMiss: 25, boss: 300, mini: 100, miniStep: 15, weekGoalH: 20, perfectWeek: 100, improve: 30, comeback: 20, comebackMin: 60, streak14: 30, mile50: 50, mile100: 100, mile250: 250, weekReview: 15, mock: 30, mockBeat: 15, discPct: 30 };
+  const PT_DEFAULTS = { goodMult: 2, msR4: 0, msR6: 0, msR8: 0, bigR4: 0.5, bigR6: 1, bigR8: 2, recBonus: 25, tenMin: 5, tenMax: 3, bedBonus: 15, bedBy: 30, bedMinH: 5, heldBonus: 15, heldFrom: 480, heldTo: 840, heldMinH: 4, pauseFee: 5, cleanBonus: 5, ytPrice5: 15, ytPrice15: 30, ytPrice: 50, ytMin: 30, ytPagePct: 25, clPrice: 40, clMin: 15, claudeStudy: 0, ottPrice: 60, ottMin: 30, study30: 10, workout30: 10, workoutMax: 3, moveMin: 20, move: 40, missMove: 10, activeBrk: 5, activeMax: 3, fuel: 5, goal: 50, stretchMin: 540, stretch: 100, plan: 15, loanFee: 25, loanMax: 1500, loanShare: 50, planWindow: 60, earlyFloor: 50, blockH: 30, blockM: 20, blockL: 10, roundBase: 10, roundStep: 5, roundCap: 40, restorePct: 100, restoreMax: 0, restoreStep: 0, routineCap: 10, subjDay: 30, subjMin: 20, missSubject: 5, checkin: 5, journal: 5, sleep: 5, streak3: 20, streak7: 50, streak30: 150, allSubjects: 50, missGoal: 20, missBlock: 10, cap: 30, meditate30: 10, meditateMax: 2, earlyStart: 15, earlyWin: 60, wakeSteady: 10, wakeWin: 30, revise: 10, weak: 15, weakMin: 30, noMiss: 25, boss: 300, mini: 100, miniStep: 15, weekGoalH: 20, perfectWeek: 100, improve: 30, comeback: 20, comebackMin: 60, streak14: 30, mile50: 50, mile100: 100, mile250: 250, weekReview: 15, mock: 30, mockBeat: 15, discPct: 30 };
   const PT_LABELS = [
     ['goodMult', 'Good-habit rewards: chance multiplier in chain loot (1 = same as others)'],
     ['study30', 'Study, per 30 minutes (paid per minute)'], ['workout30', 'Workout, per 30 minutes (paid per minute)'], ['workoutMax', 'Workout: most 30-minute blocks counted per day'], ['moveMin', 'Move goal: minutes of workout in a day'], ['move', 'Move goal reached (workout)'], ['missMove', 'Move goal missed, no workout: penalty (not on rest days)'], ['activeBrk', 'Active break (8+ minutes of workout in a focus-round break): reward'], ['activeMax', 'Active break (workout): most counted per day'], ['fuel', 'Fuel bonus: percent extra on study-minute points on workout days (Move goal reached)'], ['meditate30', 'Meditation, per 30 minutes (paid per minute)'], ['meditateMax', 'Meditation: most 30-minute blocks counted per day'], ['goal', 'Daily goal reached'], ['stretchMin', 'Stretch goal (minutes of study)'], ['stretch', 'Stretch goal reached (bonus on top)'], ['plan', 'Planned the day early'], ['planWindow', 'Plan within this many minutes of waking'], ['earlyFloor', 'Finish a block early: minimum % of the planned time'], ['loanFee', 'Loan fee (%, charged up front)'], ['loanMax', 'Loan: maximum amount'], ['loanShare', 'Loan auto-repay share of daily earnings (%)'],
     ['blockM', 'Study block done: reward per hour of block length (30 min pays half, max 3 hours)'], ['routineCap', 'Routine logging (meals, shower…): maximum points per day'], ['roundBase', 'Focus round 2 reward (1h of study, then a break and back in 15 min)'], ['roundStep', 'Focus rounds: extra for each round after'], ['roundCap', 'Focus rounds: maximum reward'], ['subjDay', 'Every subject studied today: reward'], ['subjMin', 'Minutes of study per subject to count today'], ['missSubject', 'Subject skipped today: penalty each'],
     ['msR4', 'Chain loot, Round 4: bonus points (0 = prize only)'], ['msR6', 'Chain loot, Round 6: bonus points (0 = prize only)'], ['msR8', 'Chain loot, Round 8 and every 2 rounds after (10, 12, 14…): bonus points (0 = prize only)'], ['bigR4', 'Chain prize at Round 4: total chance (%) of a 1,999+ point reward'], ['bigR6', 'Chain prize at Round 6: total chance (%) of a 1,999+ point reward'], ['bigR8', 'Chain prize at Round 8 and after: total chance (%) of a 1,999+ point reward'], ['recBonus', 'New personal-best chain bonus'], ['tenMin', 'Just 10 minutes: bonus for reaching 10 minutes (0 = off)'], ['tenMax', 'Just 10 minutes: most bonuses per day'], ['checkin', 'Evening check-in'], ['journal', 'Journal entry'], ['sleep', 'Sleep logged'], ['bedBonus', 'Early bedtime bonus (a sleep entry that starts before the cutoff; 0 = off)'], ['bedBy', 'Early bedtime cutoff, in minutes after midnight (30 = 12:30 am)'], ['bedMinH', 'Early bedtime: least hours of sleep that count'], ['heldBonus', 'Held out till morning (night shift): bonus when your sleep starts in the morning window and you did not sleep earlier that night (0 = off)'], ['heldFrom', 'Held out till morning: window opens, in minutes after midnight (480 = 8 am)'], ['heldTo', 'Held out till morning: window closes, in minutes after midnight (840 = 2 pm)'], ['heldMinH', 'Held out till morning: least hours of sleep that count'],
     ['streak3', '3-day streak'], ['streak7', '7-day streak'], ['streak30', '30-day streak'], ['allSubjects', 'Every subject studied in a week'],
-    ['missGoal', 'Missed goal: maximum penalty'], ['missBlock', 'Missed study block'], ['cap', 'Daily penalty cap'], ['restoreMax', 'Chain restores allowed per day (0 = no limit)'], ['restoreStep', 'Chain restore: price increase for each extra restore the same day, in % (0 = same price every time)'], ['restorePct', 'Chain restore price: % of the next round\'s reward (100 = the same, 50 = half, 0 = free)'], ['pauseFee', 'Pause fee: points per paused minute (study timer, from the 1st full minute; 0 = off)'], ['cleanBonus', 'Clean round: bonus for a full 60-minute round with no pause (0 = off)'], ['ytPrice5', 'YouTube unlock reward, 5 minutes: price'], ['ytPrice15', 'YouTube unlock reward, 15 minutes: price'], ['ytPrice', 'YouTube unlock (switch and 30-minute reward): price (0 = free)'], ['ytPagePct', 'YouTube block page: unlock price as a percent of the normal price (needs the extension and a Study Tracker tab)'], ['clPrice', 'Claude blocker: points to unlock it (switch and 15-minute reward; 0 = free)'], ['clMin', 'Claude blocker: minutes it stays unlocked (switch)'], ['claudeStudy', 'Claude blocker: stay open while a study timer runs (1 = yes, 0 = no)'], ['ytMin', 'YouTube blocker: minutes it stays unlocked before it blocks itself again'],
+    ['missGoal', 'Missed goal: maximum penalty'], ['missBlock', 'Missed study block'], ['cap', 'Daily penalty cap'], ['restoreMax', 'Chain restores allowed per day (0 = no limit)'], ['restoreStep', 'Chain restore: price increase for each extra restore the same day, in % (0 = same price every time)'], ['restorePct', 'Chain restore price: % of the next round\'s reward (100 = the same, 50 = half, 0 = free)'], ['pauseFee', 'Pause fee: points per paused minute (study timer, from the 1st full minute; 0 = off)'], ['cleanBonus', 'Clean round: bonus for a full 60-minute round with no pause (0 = off)'], ['ytPrice5', 'YouTube unlock reward, 5 minutes: price'], ['ytPrice15', 'YouTube unlock reward, 15 minutes: price'], ['ytPrice', 'YouTube unlock (switch and 30-minute reward): price (0 = free)'], ['ytPagePct', 'YouTube block page: unlock price as a percent of the normal price (needs the extension and a Study Tracker tab)'], ['clPrice', 'Claude blocker: points to unlock it (switch and 15-minute reward; 0 = free)'], ['ottPrice', 'OTT blocker: points to unlock it (switch; 0 = free)'], ['ottMin', 'OTT blocker: minutes it stays unlocked (switch)'], ['clMin', 'Claude blocker: minutes it stays unlocked (switch)'], ['claudeStudy', 'Claude blocker: stay open while a study timer runs (1 = yes, 0 = no)'], ['ytMin', 'YouTube blocker: minutes it stays unlocked before it blocks itself again'],
     ['earlyStart', 'Early start: first study within the window after waking'], ['earlyWin', 'Early start window (minutes after waking)'],
     ['wakeSteady', 'Steady wake time (within the window of your usual week)'], ['wakeWin', 'Steady wake window (minutes)'],
     ['revise', 'Revision: study a topic last covered 3+ days ago (10+ min)'], 
@@ -4493,8 +4506,10 @@
   }
   function lootUseChain(id) {
     const x = live(data.redemptions).find((r) => r.id === id && r.pending); if (!x) return;
+    const rw = live(data.rewards).find((r) => r.id === x.lootRid) || live(data.rewards).find((r) => r.name === (x.lootName || String(x.name || '').replace(/ \(chain prize\)$/, ''))), oh = rw && !rw.special && rw.ottH > 0 ? rw.ottH : 0;
+    let ottPrev = null; if (oh) { const o = data.settings.ott = Object.assign({ on: false, until: 0 }, data.settings.ott); ottPrev = o.until || 0; o.until = Math.max(Date.now(), ottPrev) + oh * 3600000; touch(data.settings); }
     x.pending = false; x.date = todayStr(); touch(x); persist(true); render();
-    toast(`${x.lootName || x.name} used`, () => { x.pending = true; touch(x); persist(true); render(); });
+    toast(`${x.lootName || x.name} used${oh ? `. OTT sites unlocked for ${oh} h` : ''}`, () => { x.pending = true; touch(x); if (ottPrev !== null) { data.settings.ott.until = ottPrev; touch(data.settings); } persist(true); render(); });
   }
   function lootSell(ds) {
     const today = todayStr();
@@ -4869,6 +4884,7 @@
         <div class="field grow"><label>Unlock</label><select id="rw-goal"><option value="0" ${!r.needsGoal ? 'selected' : ''}>Any time</option><option value="1" ${r.needsGoal ? 'selected' : ''}>Only after today's goal</option></select></div>
         <div class="field grow"><label>Price rise per use (%)</label><input type="number" id="rw-rise" min="0" max="200" step="5" value="${r.rise || 0}"></div>
       </div>
+      <div class="field"><label>Unlocks the OTT sites for (hours, 0 = no)</label><input type="number" id="rw-ott" min="0" max="24" step="0.5" value="${r.ottH || 0}"></div>
       <div class="field"><label>While you owe a loan</label><select id="rw-debt"><option value="0" ${!r.allowDebt ? 'selected' : ''}>Blocked until the loan is repaid</option><option value="1" ${r.allowDebt ? 'selected' : ''}>Still allowed (small rewards)</option></select></div>
       <label class="chk"><input type="checkbox" id="rw-good" ${r.good ? 'checked' : ''}> 🌱 Good habit <span class="note">(more likely to drop from chain loot${ptv().goodMult > 1 ? `, ×${ptv().goodMult}` : ''})</span></label>
       <div class="field"><label>Why this price? <span class="note">(optional, only you see it)</span></label><textarea id="rw-note" rows="2" maxlength="400" placeholder="e.g. Costs a lot because it ate my evenings last month">${esc(r.note || '')}</textarea></div>
@@ -4883,6 +4899,7 @@
       Object.assign(rec, { name: nv.name, cost: nv.cost, limit: nv.limit, needsGoal: nv.needsGoal, rise: nv.rise, allowDebt: nv.allowDebt });
       if (nv.good) rec.good = true; else delete rec.good;
       if (nv.special) rec.special = nv.special; else delete rec.special;
+      { const oh = Math.max(0, Math.min(24, parseFloat(($('#rw-ott') || {}).value) || 0)); if (oh > 0 && !nv.special) rec.ottH = oh; else delete rec.ottH; }
       { const ic = ($('#rw-icon').value || '').trim(); if (ic) rec.icon = ic; else delete rec.icon; }
       { const nt = ($('#rw-note').value || '').trim(); if (nt) rec.note = nt; else delete rec.note; }
       if (YT_KINDS[nv.special] && !ptLocked()) { const k = YT_KINDS[nv.special][1], o = ptv()[k]; if (o !== nv.cost) { data.pointsCfg.v[k] = nv.cost; ptChange(k, o, nv.cost); touch(data.pointsCfg); ptLog(`${BLK[YT_KINDS[nv.special][2]].name} unlock price (${YT_KINDS[nv.special][0]} min): ${o} → ${nv.cost}`); } }
@@ -5179,7 +5196,7 @@
       if (discToken(today)) n.push(`Goal discount ready: ${v.discPct}% off your next goal-gated reward today`);
       if (waiverToken()) n.push('Loan fee waiver ready: your next loan has no fee');
       return n.length ? `<div class="pt-pending" style="margin:0 0 12px">${n.map((t) => `<div class="note">${esc(t)}</div>`).join('')}</div>` : ''; })();
-    const meta = (r, st) => `${LIMITS[r.limit || 'none']}${r.special === 'rest' ? ' · protects your streak' : r.special === 'pass' ? ' · skips today’s goal and its penalty' : r.special === 'shield' ? ' · a missed day will not break your streak' : r.special === 'disc' ? ` · ${v.discPct}% off your next goal reward today` : r.special === 'waiver' ? ' · your next loan has no fee' : ''}${st.free ? ' · free on your rest day' : ''}${r.needsGoal ? ' · after today’s goal' : ''}${r.rise ? ` · +${r.rise}% per use` : ''}`;
+    const meta = (r, st) => `${LIMITS[r.limit || 'none']}${r.ottH > 0 && !r.special ? ` · unlocks OTT ${r.ottH} h` : ''}${r.special === 'rest' ? ' · protects your streak' : r.special === 'pass' ? ' · skips today’s goal and its penalty' : r.special === 'shield' ? ' · a missed day will not break your streak' : r.special === 'disc' ? ` · ${v.discPct}% off your next goal reward today` : r.special === 'waiver' ? ' · your next loan has no fee' : ''}${st.free ? ' · free on your rest day' : ''}${r.needsGoal ? ' · after today’s goal' : ''}${r.rise ? ` · +${r.rise}% per use` : ''}`;
     const card = ({ r, st }) => {
       const ic = rwIcon(r), pct = st.free ? 100 : Math.min(100, pts.A / st.price * 100);
       return `<div class="shop-it ${st.ok ? 'ready' : 'lock'}">
@@ -6227,6 +6244,20 @@
       SUGGESTED_REWARDS.filter((x) => NEW_SPECIALS.includes(x[4])).forEach(([name, cost, limit, needsGoal, special]) => { if (!live(data.rewards).some((r) => r.special === special)) data.rewards.push(touch({ id: uid(), name, cost, limit, needsGoal, rise: 0, special })); });
       ptLog('Added streak shield, goal discount and loan fee waiver rewards'); persist(true); render(); toast('Added. Edit the costs to suit you');
     },
+    'ott-add': () => {
+      const i = $('#ott-new'); if (!i) return; const d = cleanSite(i.value);
+      if (!d || !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(d)) { toast('Type a site like example.com'); return; }
+      const o = data.settings.ott = Object.assign({ on: false, until: 0 }, data.settings.ott), rm = (o.rm || []).map(cleanSite);
+      if (ottSites().includes(d)) { toast(`${d} is already blocked`); return; }
+      if (rm.includes(d)) o.rm = rm.filter((x) => x !== d); else o.add = (o.add || []).concat([d]);
+      touch(data.settings); persist(true); ui.ottOpen = true; render(); toast(`${d} added to the OTT blocker`);
+    },
+    'ott-rm': (el) => {
+      const d = el.dataset.d, o = data.settings.ott = Object.assign({ on: false, until: 0 }, data.settings.ott);
+      if ((o.add || []).map(cleanSite).includes(d)) o.add = o.add.filter((x) => cleanSite(x) !== d); else o.rm = (o.rm || []).concat([d]);
+      touch(data.settings); persist(true); ui.ottOpen = true; render(); toast(`${d} removed`, () => { if (OTT_DEFAULT.includes(d)) o.rm = (o.rm || []).filter((x) => x !== d); else o.add = (o.add || []).concat([d]); touch(data.settings); persist(true); render(); });
+    },
+    'ott-reset': () => { const o = data.settings.ott; if (o) { o.rm = []; touch(data.settings); persist(true); ui.ottOpen = true; render(); } },
     'rw-redeem': (el) => {
       const r = live(data.rewards).find((x) => x.id === el.dataset.id); if (!r) return;
       const pts = computePoints(), st = rewardState(r, pts);
@@ -6238,6 +6269,8 @@
         if (r.needsGoal && !r.special && !st.free) { tok = discToken(todayStr()); if (tok) { tok.used = true; touch(tok); rec.usedDisc = tok.id; } }
         let ytPrev = null, ytTg = 'yt';
         if (YT_KINDS[r.special]) { ytTg = YT_KINDS[r.special][2]; const y = data.settings[ytTg] = Object.assign({ on: true, until: 0 }, data.settings[ytTg]); ytPrev = y.until || 0; y.until = Math.max(Date.now(), ytPrev) + YT_KINDS[r.special][0] * 60000; touch(data.settings); }
+        let ottPrev = null;
+        if (r.ottH > 0 && !r.special) { const o = data.settings.ott = Object.assign({ on: false, until: 0 }, data.settings.ott); ottPrev = o.until || 0; o.until = Math.max(Date.now(), ottPrev) + r.ottH * 3600000; touch(data.settings); }
         data.redemptions.push(rec); persist(true); render();
         const msg = YT_KINDS[r.special] ? `${BLK[YT_KINDS[r.special][2]].name} unlocked for ${YT_KINDS[r.special][0]} min (${st.price} points)` : r.special === 'rest' ? `Rest day unlocked for ${st.price} points. Today is protected`
           : r.special === 'pass' ? `Goal pass bought for ${st.price} points. Today's goal is waived`
@@ -6245,8 +6278,8 @@
           : r.special === 'disc' ? `Goal discount bought. ${ptv().discPct}% off your next goal-gated reward today`
           : r.special === 'waiver' ? 'Loan fee waiver bought. Your next loan has no fee'
           : st.free ? `Enjoy "${r.name}". It is free on your rest day`
-          : `Redeemed "${r.name}" for ${st.price} points${tok ? ` (${ptv().discPct}% discount used)` : ''}`;
-        toast(msg, () => { rec.deleted = true; touch(rec); if (ytPrev !== null) { data.settings[ytTg].until = ytPrev; touch(data.settings); } if (tok) { tok.used = false; touch(tok); } persist(true); render(); });
+          : `Redeemed "${r.name}" for ${st.price} points${tok ? ` (${ptv().discPct}% discount used)` : ''}${ottPrev !== null ? `. OTT sites unlocked for ${r.ottH} h` : ''}`;
+        toast(msg, () => { rec.deleted = true; touch(rec); if (ytPrev !== null) { data.settings[ytTg].until = ytPrev; touch(data.settings); } if (ottPrev !== null) { data.settings.ott.until = ottPrev; touch(data.settings); } if (tok) { tok.used = false; touch(tok); } persist(true); render(); });
       };
       if (r.special === 'shield') {
         const t = todayStr(), y = addDays(t, -1);
@@ -6751,6 +6784,7 @@
     if (fn) fn(el, e);
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target && e.target.classList && e.target.classList.contains('mind-ta')) { e.preventDefault(); mindSave(); } });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target && e.target.id === 'ott-new') { e.preventDefault(); actions['ott-add'](); } });
   document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target && e.target.id === 'f-topic' && !e.isComposing) { e.preventDefault(); actions.start(); } });
   document.addEventListener('click', (e) => { if (e.target.closest('#mini')) { ui.page = 'today'; render(); } });
   document.addEventListener('input', (e) => { const f = binds[e.target.dataset && e.target.dataset.bind]; if (f) f(e.target); });
