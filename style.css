@@ -444,7 +444,7 @@ input[type=color] { width: 100%; height: 42px; padding: 3px; border: 1px solid v
 .imp-item { flex: 1; min-width: 0; border: 0; border-radius: 6px; background: transparent; box-shadow: none; padding: 7px 4px; font: inherit; font-size: 14.5px; }
 .imp-item:focus { outline: 2px solid #bfdbfe; background: #fff; }
 .imp-list li.done .imp-item { text-decoration: line-through; color: var(--faint); }
-.imp-x { border: 0; background: transparent; color: var(--faint); font-size: 20px; line-height: 1; cursor: pointer; padding: 2px 6px; opacity: 0; }
+.imp-x { border: 0; background: transparent; color: #64748b; font-size: 22px; line-height: 1; cursor: pointer; padding: 4px 8px; opacity: .85; }
 .imp-list li:hover .imp-x, .imp-list li:focus-within .imp-x { opacity: 1; }
 .imp-x:hover { color: #e11d48; }
 @media (hover: none) { .imp-x { opacity: .6; } }
@@ -1445,9 +1445,9 @@ html:has(body.focus-lock), body.focus-lock, body.focus-lock #main { overflow: hi
 
 .bk-pz { display: flex; flex-direction: column; gap: 4px; margin: -8px 0 14px; font-size: 12.5px; color: #475569; text-align: center; }
 .bk-pz span { background: #f8fafc; border-radius: 10px; padding: 5px 10px; }
-.boss.mini .bs-panel { width: 96px; height: 96px; border-radius: 16px; }
-.boss.mini .bs-panel .bs-svg { width: 88px; height: 88px; }
-.boss.mini .bs-info b { font-size: 16px; }
+.boss.minib .bs-panel { width: 96px; height: 96px; border-radius: 16px; }
+.boss.minib .bs-panel .bs-svg { width: 88px; height: 88px; }
+.boss.minib .bs-info b { font-size: 16px; }
 
 .lt-acts { display: flex; gap: 6px; align-items: center; flex-shrink: 0; }
 .shop-hist .pos { color: #16a34a; }
