@@ -1288,7 +1288,6 @@ html:has(body.focus-lock), body.focus-lock, body.focus-lock #main { overflow: hi
 .card.ms.ms-drop { outline: 2px dashed var(--blue); outline-offset: -2px; background: #eff6ff; }
 
 /* v102: Habits page (PC only) */
-@media (max-width: 860px) { .nav[data-page="habits"] { display: none; } }
 .hb-grid { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 20px; align-items: start; }
 .hb-list { padding: 12px; }
 .hb-li { display: flex; align-items: center; gap: 12px; padding: 11px 12px; border-radius: 14px; border: 1px solid transparent; cursor: pointer; margin-bottom: 4px; }
@@ -1461,3 +1460,21 @@ html:has(body.focus-lock), body.focus-lock, body.focus-lock #main { overflow: hi
 .ott-chip button { border: 0; background: transparent; color: #64748b; font-size: 16px; line-height: 1; padding: 0 5px; cursor: pointer; }
 .ott-chip button:hover { color: #e11d48; }
 .ott-add { display: flex; gap: 8px; } .ott-add input { flex: 1; min-width: 0; }
+
+/* v161 sleepy checklist */
+.sy-card { margin-bottom: 16px; }
+.sy-h { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.sy-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.sy-list li { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 14px; background: #fff; }
+.sy-list li.on { background: #f0fdf4; border-color: #bbf7d0; }
+.sy-list li.on b { text-decoration: line-through; color: var(--muted); }
+.sy-list b { display: block; } .sy-list small { display: block; color: var(--muted); margin-top: 2px; }
+.sy-ck { flex: none; width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--blue); background: #fff; color: var(--blue); font-weight: 800; cursor: pointer; }
+.sy-list li.on .sy-ck { background: #16a34a; border-color: #16a34a; color: #fff; }
+.sy-nap { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.sy-nap.on { color: #1d4ed8; } .sy-nap.ring { color: #be123c; animation: syp 1s infinite; }
+@keyframes syp { 50% { opacity: .55; } }
+
+/* v161 Habits on phone */
+@media (max-width: 1060px) { .hb-grid { grid-template-columns: 1fr; } }
+@media (max-width: 760px) { .nav { font-size: 9.5px; letter-spacing: -.01em; } .hb-hm { overflow-x: auto; } .hb-detail, .hb-list { min-width: 0; } }

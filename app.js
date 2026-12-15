@@ -444,6 +444,10 @@
   const SYNC_KEY = 'studytracker-sync';
   const GIST_FILE = 'studytracker-data.json';
   const sync = { token: '', gistId: '', last: 0, status: '', busy: false, again: false };
+  // v160: after the app opens or comes back from the background, wait for one sync before paying out loot or round rewards,
+  // so a timer you already stopped on another device is not counted from stale local data.
+  let syncGate = false, syncGateT = 0, hiddenAt = 0;
+  const startGate = () => { if (!sync.token) return; syncGate = true; clearTimeout(syncGateT); syncGateT = setTimeout(() => { syncGate = false; }, 12000); };
   try { Object.assign(sync, JSON.parse(localStorage.getItem(SYNC_KEY) || '{}'), { busy: false, again: false, status: '' }); } catch { /* ignore */ }
   const saveSyncCfg = () => { try { localStorage.setItem(SYNC_KEY, JSON.stringify({ token: sync.token, gistId: sync.gistId, last: sync.last })); } catch { /* ignore */ } };
   const syncText = () => sync.status || (sync.last ? 'Last synced ' + new Date(sync.last).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : 'Not synced yet');
@@ -505,7 +509,7 @@
       if (e.status === 401) { sync.token = ''; saveSyncCfg(); setSyncStatus('GitHub rejected the token – please reconnect'); if (ui.page === 'library') render(); }
       else setSyncStatus(e instanceof TypeError ? 'Offline – will sync when back online' : 'Sync failed: ' + e.message);
     } finally {
-      sync.busy = false;
+      sync.busy = false; syncGate = false;
       if (sync.again) { sync.again = false; scheduleSync(); }
     }
   }
@@ -515,7 +519,7 @@
     clearTimeout(syncTimer);
     syncTimer = setTimeout(runSync, 4000);
   }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) runSync(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { hiddenAt = Date.now(); return; } if (hiddenAt && Date.now() - hiddenAt > 20000) startGate(); runSync(); });
   window.addEventListener('online', () => runSync());
   setInterval(() => { if (!document.hidden) runSync(); }, 45000);
 
@@ -880,7 +884,7 @@
     try { localStorage.setItem('studytracker-focus', JSON.stringify({ on, at: now, topic, chain, yt: blkPub('yt'), cl: blkPub('cl'), ott: blkPub('ott') })); } catch (e) { /* private mode */ }
   }
   function tick() {
-    ytRestSync(); ytBalSync(); ytBuyPoll(); focusPublish(); ytTick();
+    ytRestSync(); ytBalSync(); ytBuyPoll(); focusPublish(); ytTick(); napWatch();
     const t = data && data.timer;
     const mini = $('#mini');
     const nowMs = Date.now();
@@ -1809,7 +1813,7 @@
           ${summaryCard(d)}
           <div class="card">
             <h2>Journal <button class="linkbtn" data-action="nav" data-page="journal">All entries →</button></h2>
-            ${jrLocked() ? '<div class="jr-lockline">🔒 <span>Journal is locked</span> <button class="btn sm primary" data-action="jr-unlock">Unlock</button></div>' : `${rtEditor('journal-ed', rtOf(data.journal[d]), 'journal-rt', 'How did the day go? What clicked, what to revisit…', 130)}
+            ${jrLocked() && d !== todayStr() ? '<div class="jr-lockline">🔒 <span>Journal is locked</span> <button class="btn sm primary" data-action="jr-unlock">Unlock</button></div>' : `${rtEditor('journal-ed', rtOf(data.journal[d]), 'journal-rt', 'How did the day go? What clicked, what to revisit…', 130)}
             <p class="note" style="margin-top:8px">Saved automatically. Every day's entry is kept on the <b>Journal</b> page.</p>`}
           </div>
           ${checkinCard(d)}
@@ -2628,8 +2632,11 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 158, APP_DATE = '15 Dec 2026';
+  const APP_VERSION = 161, APP_DATE = '15 Dec 2026';
   const CHANGELOG = [
+    [161, '15 Dec', 'Habits now opens on phone too. New Sleepy checklist on the Habits page: tap I\'m sleepy and work through 6 steps (move, cold water, bright light, active work, caffeine or a snack, a short nap). The nap step has an alarm that keeps ringing until you tap I\'m awake, and on Android a button that also sets a timer in your Clock app.'],
+    [160, '15 Dec', 'Fix: opening the app (or coming back to it) now syncs first, and no loot or round rewards are paid until that sync finishes. Before, an old running timer on your phone could pay loot for hours you had already stopped on the PC.'],
+    [159, '15 Dec', 'Today\'s journal on the Today page is always open, even with a PIN set (other days and the Journal page stay locked). New 🕒 button in the journal toolbar types the current time at the cursor.'],
     [158, '15 Dec', 'OTT blocker (needs extension v1.8): one switch for Netflix, Prime Video, Hotstar and other streaming sites, with a list you can add to. Pay to unlock like Claude, or give a reward an "Unlocks OTT sites for N hours" setting (works from the Shop and from loot). Update the extension to v1.8.'],
     [157, '15 Dec', 'Made the × remove button on topic lists bigger and darker so it is easy to see.'],
     [156, '15 Dec', 'The × to remove a topic is now always visible (it only showed on hover). Main topics you already studied get a + Timeline button to study them again.'],
@@ -3833,7 +3840,7 @@
   const rtFromText = (t) => esc(t || '').replace(/\n/g, '<br>');
   const rtOf = (j) => (j && j.html) ? rtClean(j.html) : rtFromText(j && j.text);
   const RT_BTNS = [['bold', '<b>B</b>', 'Bold (Ctrl+B)'], ['italic', '<i>I</i>', 'Italic (Ctrl+I)'], ['underline', '<u>U</u>', 'Underline (Ctrl+U)'], ['mark', '<span class="rt-hl">A</span>', 'Highlight'],
-    ['h3', 'H', 'Heading'], ['h4', 'h', 'Sub-heading'], ['ul', '•', 'Bullet list'], ['ol', '1.', 'Numbered list'], ['hr', '―', 'Divider line']];
+    ['h3', 'H', 'Heading'], ['h4', 'h', 'Sub-heading'], ['ul', '•', 'Bullet list'], ['ol', '1.', 'Numbered list'], ['hr', '―', 'Divider line'], ['time', '🕒', 'Insert the current time where the cursor is']];
   function rtEditor(id, html, bind, ph, minH) {
     return `<div class="rt"><div class="rt-bar" role="toolbar" aria-label="Formatting">${RT_BTNS.map(([c, l, t]) => `<button type="button" class="rt-b" data-action="rt-cmd" data-cmd="${c}" title="${esc(t)}" aria-label="${esc(t)}">${l}</button>`).join('')}</div>
       <div class="rt-ed ${html ? '' : 'empty'}" ${id ? `id="${id}"` : ''} contenteditable="true" role="textbox" aria-multiline="true" ${bind ? `data-bind="${bind}"` : ''} data-ph="${esc(ph || '')}" style="min-height:${minH || 130}px">${html || ''}</div></div>`;
@@ -3844,6 +3851,7 @@
     if (document.activeElement !== ed) ed.focus();
     const sel = window.getSelection();
     if (cmd === 'bold' || cmd === 'italic' || cmd === 'underline') document.execCommand(cmd);
+    else if (cmd === 'time') { const t = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }); document.execCommand('insertText', false, t + ' '); }
     else if (cmd === 'ul') document.execCommand('insertUnorderedList');
     else if (cmd === 'ol') document.execCommand('insertOrderedList');
     else if (cmd === 'h3' || cmd === 'h4') {
@@ -4034,10 +4042,52 @@
       <span class="cap">Last 6 months · click a square to tick or untick that day</span><div class="hb-hm">${cols}</div>
       <div class="hb-low"><div><span class="cap">Best days</span><div class="hb-bars">${bars}</div></div>${note}</div></div>`;
   }
+  // ---- v161: sleepy checklist (Habits page) ----
+  const SLEEPY_STEPS = [
+    ['🚶', 'Stand up and move for 2 minutes', 'Walk, stretch, squats or pushups. The fastest way to raise alertness.'],
+    ['💦', 'Cold water on your face, then a glass of water', 'Cold wakes you up, and being a little dehydrated makes sleepiness worse.'],
+    ['💡', 'Bright light', 'Switch on every light and sit near the brightest one. Light tells your brain it is daytime.'],
+    ['✍️', 'Switch to active work for 10 minutes', 'Write answers, solve problems or teach the topic out loud. Passive reading is what makes you drowsy.'],
+    ['☕', 'Caffeine or a protein snack', 'Only if you are still sleepy after step 4. Skip caffeine within about 6 hours of when you want to sleep.'],
+    ['😴', 'Last resort: a short power nap, with an alarm', 'Keep it to 20 minutes. Longer naps leave you groggy.']
+  ];
+  const NAP_KEY = 'studytracker-nap';
+  const napState = () => { try { return JSON.parse(localStorage.getItem(NAP_KEY) || 'null'); } catch { return null; } };
+  const napSet = (v) => { try { if (v) localStorage.setItem(NAP_KEY, JSON.stringify(v)); else localStorage.removeItem(NAP_KEY); } catch { /* ignore */ } };
+  let napRing = 0;
+  const sleepyState = () => { const x = (data.settings && data.settings.sleepy) || {}; return { day: x.day || '', done: x.day === todayStr() ? (x.done || []) : [], log: x.log || [] }; };
+  const sleepySave = (f) => { const cur = sleepyState(); const n = f({ day: todayStr(), done: cur.done.slice(), log: cur.log.slice() }); n.at = Date.now(); data.settings.sleepy = n; touch(data.settings); persist(true); };
+  const hm = (ts) => new Date(ts).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
+  function sleepyCard() {
+    const sy = sleepyState(), today = todayStr(), nap = napState(), now = Date.now();
+    const todays = sy.log.filter((x) => ymd(new Date(x)) === today);
+    const napLeft = nap ? Math.max(0, Math.round((nap.end - now) / 1000)) : 0;
+    const napBox = !nap ? `<div class="sy-nap"><span class="note">Nap length</span>${[10, 20, 30].map((m) => `<button class="btn sm ${(ui.napMin || 20) === m ? 'primary' : ''}" data-action="sy-min" data-m="${m}">${m} min</button>`).join('')}
+        <button class="btn primary" data-action="sy-nap">⏰ Start nap alarm</button>${/Android/i.test(navigator.userAgent) ? '<button class="btn" data-action="sy-phone" title="Also sets a timer in your phone\'s Clock app, which rings even when this page is closed">📱 Phone clock timer</button>' : ''}</div>`
+      : napLeft > 0 ? `<div class="sy-nap on"><b>Sleeping… wake up in <span id="sy-left">${Math.floor(napLeft / 60)}:${pad(napLeft % 60)}</span></b><button class="btn" data-action="sy-nap-stop">Cancel</button></div>`
+      : `<div class="sy-nap ring"><b>⏰ Time is up. Wake up!</b><button class="btn primary" data-action="sy-nap-stop">I'm awake</button></div>`;
+    const rows = SLEEPY_STEPS.map((x, i) => `<li class="${sy.done.includes(i) ? 'on' : ''}"><button class="sy-ck" data-action="sy-tick" data-i="${i}" aria-label="Done">${sy.done.includes(i) ? '✓' : i + 1}</button>
+        <div><b>${x[0]} ${esc(x[1])}</b><small>${esc(x[2])}</small>${i === 5 ? napBox : ''}</div></li>`).join('');
+    return `<div class="card sy-card"><div class="sy-h"><div><h2>😴 Sleepy checklist</h2><p class="note">${sy.done.length} of ${SLEEPY_STEPS.length} done${todays.length ? ` · sleepy ${todays.length} time${todays.length === 1 ? '' : 's'} today, last at ${hm(todays[todays.length - 1])}` : ''}</p></div>
+      <button class="btn primary" data-action="sy-start">I'm sleepy</button></div><ol class="sy-list">${rows}</ol></div>`;
+  }
+  function napWatch() {
+    const nap = napState(); if (!nap) { if (napRing) { clearInterval(napRing); napRing = 0; } return; }
+    const left = Math.round((nap.end - Date.now()) / 1000), el = $('#sy-left');
+    if (left > 0) { if (el) el.textContent = `${Math.floor(left / 60)}:${pad(left % 60)}`; return; }
+    if (!nap.rang) { nap.rang = true; napSet(nap); if (ui.page === 'habits') render(); }
+    if (!napRing) {
+      let n = 0;
+      const ring = () => { ting(); try { if (navigator.vibrate) navigator.vibrate([400, 200, 400]); } catch { /* ignore */ } if (++n >= 40) { clearInterval(napRing); napRing = 0; } };
+      ring(); napRing = setInterval(ring, 2500);
+      toast('⏰ Nap time is up. Wake up!');
+    }
+  }
   function pageHabits() {
     const list = habitsLive();
     if (!list.length) return `
       <div class="page-head"><div><h1>Habits</h1><p class="sub">Small things, done daily</p></div><button class="btn primary" data-action="hb-new">+ New habit</button></div>
+      ${sleepyCard()}
       <div class="card hb-empty"><h3>Start with one or two</h3><p class="note">Pick a few to begin. You can rename them or change their days any time.</p>
         <div class="hb-ideas">${HB_IDEAS.map((x, i) => `<button class="btn" data-action="hb-quick" data-i="${i}">${x[0]} ${esc(x[1])}</button>`).join('')}</div></div>`;
     if (!ui.hb.sel || !list.some((h) => h.id === ui.hb.sel)) ui.hb.sel = list[0].id;
@@ -4051,6 +4101,7 @@
     }).join('');
     return `
       <div class="page-head"><div><h1>Habits</h1><p class="sub">${due.length ? `${doneN} of ${due.length} done today` : 'Nothing scheduled today'}</p></div><button class="btn primary" data-action="hb-new">+ New habit</button></div>
+      ${sleepyCard()}
       <div class="hb-grid"><div class="card hb-list">${rows}</div>${habitDetail(cur)}</div>`;
   }
   function hbDialog(id) {
@@ -5368,6 +5419,7 @@
     const o = odds[odds.length - 1]; return { ...o.r, odds: o.p, rarity: msRarity(o.p) };
   }
   function chainClaims(rn) { // runs every second while studying: pays out new milestones once, and notices a new record
+    if (syncGate) return;
     const since = data.settings.chainPrizeSince;
     if (!since) { data.settings.chainPrizeSince = Date.now(); touch(data.settings); persist(); return; }
     let changed = false;
@@ -5927,7 +5979,7 @@
       [{ label: 'Not yet' }, { label: 'Back to studying', cls: 'primary', fn: () => backToStudy() }]);
   }
   function roundWatch(t, el) {
-    if ($('#modal-root').innerHTML) return;
+    if (syncGate || $('#modal-root').innerHTML) return;
     const r = ui.round = ui.round || { snooze: 0, untilStop: null };
     if (isStudyTimer(t) && t.startedAt) {
       const rn = roundNow();
@@ -5975,7 +6027,6 @@
     skReset(); try { ytAddRewards(); } catch (e) { /* rewards not ready */ }
     refreshGoal();
     if (focusLocked() && ui.page !== 'today') { ui.page = 'today'; ui.date = todayStr(); }
-    if (ui.page === 'habits' && window.matchMedia && matchMedia('(max-width: 860px)').matches) ui.page = 'today'; // Habits is a PC page
     $$('.nav').forEach((b) => b.classList.toggle('active', b.dataset.page === (ui.page === 'shop' ? 'rewards' : ui.page)));
     const main = $('#main');
     const keep = main.scrollTop;
@@ -6561,6 +6612,12 @@
     'jr-qedit': (el) => { const q = live(data.quotes).find((x) => x.id === el.dataset.id); if (q) quoteModal(q); },
     'jr-qdel': (el) => { const q = live(data.quotes).find((x) => x.id === el.dataset.id); if (q) softDelete(q, 'Quote deleted'); },
     // --- habits
+    'sy-start': () => { sleepySave((n) => { n.done = []; n.log.push(Date.now()); if (n.log.length > 300) n.log = n.log.slice(-300); return n; }); render(); toast('Start with step 1. You can do this.'); },
+    'sy-tick': (el) => { const i = +el.dataset.i; sleepySave((n) => { n.done = n.done.includes(i) ? n.done.filter((x) => x !== i) : n.done.concat([i]); return n; }); render(); },
+    'sy-min': (el) => { ui.napMin = +el.dataset.m; render(); },
+    'sy-nap': () => { const m = ui.napMin || 20; napSet({ end: Date.now() + m * 60000, m }); render(); toast(`Nap alarm set for ${m} minutes. Keep this page open, or also use the phone clock timer.`); },
+    'sy-nap-stop': () => { napSet(null); if (napRing) { clearInterval(napRing); napRing = 0; } render(); },
+    'sy-phone': () => { const m = ui.napMin || 20; location.href = `intent:#Intent;action=android.intent.action.SET_TIMER;i.android.intent.extra.alarm.LENGTH=${m * 60};S.android.intent.extra.alarm.MESSAGE=Wake%20up;B.android.intent.extra.alarm.SKIP_UI=false;end`; },
     'hb-sel': (el) => { ui.hb.sel = el.dataset.id; render(); },
     'hb-tick': (el, ev) => {
       if (ev && ev.stopPropagation) ev.stopPropagation();
@@ -6869,6 +6926,7 @@
 
   // ---------- boot ----------
   (async function init() {
+    startGate();
     data = normalize(await store.load());
     histRebase();
     // the clock may have ticked past midnight while the app was closed
