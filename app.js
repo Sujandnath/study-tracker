@@ -1395,6 +1395,24 @@
   const SHIFT_H = 8;
   function shiftWin(d) { const x = parseYmd(addDays(d, -1)), w0 = new Date(x.getFullYear(), x.getMonth(), x.getDate(), SHIFT_H).getTime(); return [w0, w0 + 86400000]; }
   const shiftLabel = (d) => { const [w0, w1] = shiftWin(d), f = (t) => new Date(t).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }) + ' ' + SHIFT_H + ':00 am'; return f(w0) + ' → ' + f(w1); };
+  // v163: Day / Night mode (settings.nightMode). Night = 8 am to 8 am, keyed by the date the night ends on.
+  const nightOn = () => data.settings.nightMode === true;
+  const nightEnd = (d) => (d === todayStr() && new Date().getHours() >= SHIFT_H ? addDays(d, 1) : d);
+  const sessT = (s) => (kindOf(s.type) === 'sleep' ? s.start + s.seconds * 1000 : s.start);
+  const nightKeyOf = (t) => { const x = new Date(t); return x.getHours() >= SHIFT_H ? addDays(ymd(x), 1) : ymd(x); };
+  const sdate = (s) => (nightOn() ? nightKeyOf(sessT(s)) : s.date);
+  const progToday = () => (nightOn() ? nightEnd(todayStr()) : todayStr());
+  function studyInWin(d) {
+    const [w0, w1] = shiftWin(nightEnd(d)); let n = live(data.sessions).filter((s) => skind(s) === 'study' && s.start >= w0 && s.start < w1).reduce((a, s) => a + s.seconds, 0);
+    const tm = data.timer; if (tm && skind(tm) === 'study' && tm.startWall >= w0 && tm.startWall < w1) n += Math.round(elapsedMs(tm) / 1000);
+    return n;
+  }
+  function setNightMode(on) {
+    data.settings.nightMode = !!on; touch(data.settings);
+    ui.sum = ui.sum || { tab: 'type', period: 'day' }; ui.sum.period = on ? 'shift' : 'day';
+    persist(true); render();
+  }
+  function modeSeg(action) { const on = nightOn(); return `<div class="seg">${[['day', '☀️ Day', !on], ['night', '🌙 Night', on]].map(([k, l, a]) => `<button class="${a ? 'on' : ''}" data-action="${action}" data-v="${k}">${l}</button>`).join('')}</div>`; }
   function sumRange(d, period) {
     if (period === 'shift') return [addDays(d, -1), d];
     if (period === 'week') { const a = weekStart(d); return [a, addDays(a, 6)]; }
@@ -1458,7 +1476,7 @@
         <div><b>${short(x.sec)}</b><span class="nm" title="${esc(x.name)}">${esc(x.name)}</span><span class="mt">${total ? Math.round(x.sec / total * 100) : 0}%${x.tp && x.tp.length ? ` · ${esc(x.tp.slice(0, 3).join(', '))}${x.tp.length > 3 ? ` +${x.tp.length - 3}` : ''}` : ''}${x.n ? ` · ${x.n} ${x.n === 1 ? 'session' : 'sessions'}` : ''}</span></div></div>`).join('');
   }
   function summaryCard(d0) {
-    const sm = ui.sum = ui.sum || { tab: 'type', period: 'day' };
+    const sm = ui.sum = ui.sum || { tab: 'type', period: nightOn() ? 'shift' : 'day' };
     const d = sm.period === 'shift' && d0 === todayStr() && new Date().getHours() >= SHIFT_H ? addDays(d0, 1) : d0; // the night view moves on at 8 am, when the new night starts
     if (!SUM_TABS.some(([k]) => k === sm.tab)) sm.tab = 'type';
     const [a, b] = sumRange(d, sm.period), sd = sumDataP(d, sm.period), dl = sm.period === 'day' || sm.period === 'shift', today = todayStr(), isToday = d0 === today;
@@ -2167,7 +2185,7 @@
   // charts are drawn at the width they will really have, so text and bars keep their normal size on a wide screen
   function chartW() { const w = window.innerWidth, m = w <= 760 ? w - 60 : w - 232 - 96; return Math.max(300, Math.min(1500, Math.round(m))); }
   const FOCUS_NAMES = ['Scattered', 'Distracted', 'Okay', 'Focused', 'Deep focus'];
-  const studyDayMap = () => { const m = {}; live(data.sessions).forEach((s) => { if (skind(s) === 'study') m[s.date] = (m[s.date] || 0) + s.seconds; }); return m; };
+  const studyDayMap = () => { const m = {}; live(data.sessions).forEach((s) => { if (skind(s) === 'study') m[sdate(s)] = (m[sdate(s)] || 0) + s.seconds; }); return m; };
   const sumDays = (m, from, n) => { let t = 0; for (let i = 0; i < n; i++) t += m[addDays(from, i)] || 0; return t; };
   // Goal history: a new goal starts on a date and never touches earlier days. goalPlan = [{from, min, boost}], '' = the goal before the first change.
   const goalEntry = (d) => { const gp = (data.settings.goalPlan || []).filter((e) => e && e.from <= d).sort((a, b) => (a.from < b.from ? -1 : 1)); return gp.length ? gp[gp.length - 1] : null; };
@@ -2206,7 +2224,7 @@
   };
 
   function progHero(r, m, nDays, elapsed) {
-    const goal = dailyGoalSec(), today = todayStr(), mode = ui.prog.mode, partial = elapsed < nDays;
+    const goal = dailyGoalSec(), today = progToday(), mode = ui.prog.mode, partial = elapsed < nDays;
     const cur = sumDays(m, r.from, elapsed), prev = sumDays(m, addDays(r.from, -nDays), elapsed), dl = cur - prev;
     const vs = mode === 'week' ? 'last week' : mode === 'month' ? 'last month' : 'the period before';
     let cls = 'flat', verdict;
@@ -2235,7 +2253,7 @@
 
   // study hours per day (or per week for long ranges) with the daily goal drawn on it
   function goalChart(r, m, nDays) {
-    const goal = dailyGoalSec(), today = todayStr(), weekly = nDays > 62, rest = data.settings.restPerWeek || 0, buckets = [];
+    const goal = dailyGoalSec(), today = progToday(), weekly = nDays > 62, rest = data.settings.restPerWeek || 0, buckets = [];
     if (!weekly) for (let i = 0; i < nDays; i++) { const d = addDays(r.from, i); buckets.push({ label: String(parseYmd(d).getDate()), tip: fmtShort(d), sec: m[d] || 0, goal: goalSecOn(d), rest: isRest(d), fut: d > today }); }
     else { let cur = r.from; while (cur <= r.to) { const end = addDays(cur, 6) > r.to ? r.to : addDays(cur, 6); let sec = 0; for (let d = cur; d <= end; d = addDays(d, 1)) sec += m[d] || 0; buckets.push({ label: fmtShort(cur), tip: `${fmtShort(cur)} – ${fmtShort(end)}`, sec, goal: goal * Math.max(1, Math.min(7, daysBetween(cur, end)) - (daysBetween(cur, end) >= 7 ? rest : 0)), rest: false, fut: cur > today }); cur = addDays(end, 1); } }
     const narrow = window.innerWidth <= 760, W = chartW(), H = narrow ? 230 : 250, L = narrow ? 40 : 46, R = 6, T = 12, B = 28, iw = W - L - R, ih = H - T - B;
@@ -2285,17 +2303,17 @@
   }
 
   function subjectBalanceCard(r, m, nDays, elapsed) {
-    const subjOf = subjLookup(), today = todayStr(), subs = live(data.subjects);
+    const subjOf = subjLookup(), today = progToday(), subs = live(data.subjects);
     const study = live(data.sessions).filter((s) => skind(s) === 'study');
     if (!study.length) return '';
     const st = new Map(), get = (sj) => { let e = st.get(sj.id); if (!e) st.set(sj.id, e = { ...sj, sec: 0, prev: 0, days: new Set(), last: '', wk: {} }); return e; };
     const pFrom = addDays(r.from, -nDays), pTo = addDays(pFrom, elapsed - 1), w0 = addDays(weekStart(today), -49);
     study.forEach((s) => {
       const e = get(subjOf(s));
-      if (s.date > e.last) e.last = s.date;
-      if (s.date >= r.from && s.date <= r.to) { e.sec += s.seconds; e.days.add(s.date); }
-      if (s.date >= pFrom && s.date <= pTo) e.prev += s.seconds;
-      if (s.date >= w0) { const w = weekStart(s.date); e.wk[w] = (e.wk[w] || 0) + s.seconds; }
+      if (sdate(s) > e.last) e.last = sdate(s);
+      if (sdate(s) >= r.from && sdate(s) <= r.to) { e.sec += s.seconds; e.days.add(sdate(s)); }
+      if (sdate(s) >= pFrom && sdate(s) <= pTo) e.prev += s.seconds;
+      if (sdate(s) >= w0) { const w = weekStart(sdate(s)); e.wk[w] = (e.wk[w] || 0) + s.seconds; }
     });
     subs.forEach((s) => { if (!s.noWeekly && live(data.topics).some((t) => t.subjectId === s.id)) get({ id: s.id, name: s.name, color: s.color }); });
     const rows = [...st.values()].filter((e) => e.sec > 0 || e.prev > 0 || e.id !== '_none').sort((a, b) => (a.id === '_none') - (b.id === '_none') || b.sec - a.sec || b.last.localeCompare(a.last));
@@ -2330,8 +2348,8 @@
 
   function pauseCard(r) {
     const ps = live(data.pauses).filter((p) => p.date >= r.from && p.date <= r.to);
-    const ss = live(data.sessions).filter((s) => s.date >= r.from && s.date <= r.to && skind(s) === 'study' && s.pausedSec !== undefined);
-    const rated = live(data.sessions).filter((s) => s.date >= r.from && s.date <= r.to && isWork(s) && s.focus >= 1 && s.focus <= 5);
+    const ss = live(data.sessions).filter((s) => sdate(s) >= r.from && sdate(s) <= r.to && skind(s) === 'study' && s.pausedSec !== undefined);
+    const rated = live(data.sessions).filter((s) => sdate(s) >= r.from && sdate(s) <= r.to && isWork(s) && s.focus >= 1 && s.focus <= 5);
     if (!ps.length && !ss.length && !rated.length) return '';
     const net = ss.reduce((n, s) => n + s.seconds, 0), pz = ss.reduce((n, s) => n + (s.pausedSec || 0), 0), score = net + pz ? Math.round(net / (net + pz) * 100) : null;
     const by = {}; ps.forEach((p) => { const k = p.reason || 'none'; (by[k] = by[k] || { sec: 0, n: 0 }); by[k].sec += p.seconds; by[k].n++; });
@@ -2346,7 +2364,7 @@
     // last 6 weeks
     const ws = weekStart(todayStr()), wk = [];
     for (let i = 5; i >= 0; i--) {
-      const a = addDays(ws, -7 * i), b = addDays(a, 6), sl = live(data.sessions).filter((s) => s.date >= a && s.date <= b);
+      const a = addDays(ws, -7 * i), b = addDays(a, 6), sl = live(data.sessions).filter((s) => sdate(s) >= a && sdate(s) <= b);
       const rt = sl.filter((s) => isWork(s) && s.focus >= 1 && s.focus <= 5), pw = sl.filter((s) => skind(s) === 'study' && s.pausedSec !== undefined);
       const n2 = pw.reduce((n, s) => n + s.seconds, 0), p2 = pw.reduce((n, s) => n + (s.pausedSec || 0), 0);
       wk.push({ a, f: rt.length ? rt.reduce((n, s) => n + s.focus, 0) / rt.length : 0, sc: n2 + p2 ? Math.round(n2 / (n2 + p2) * 100) : null, np: live(data.pauses).filter((p) => p.date >= a && p.date <= b).length });
@@ -2367,7 +2385,7 @@
 
   // last 26 weeks, one square per day, coloured by how close you got to your goal
   function consistencyCard(m) {
-    const goal = dailyGoalSec() || 4 * 3600, today = todayStr(), N = 26, start = addDays(weekStart(today), -(N - 1) * 7);
+    const goal = dailyGoalSec() || 4 * 3600, today = progToday(), N = 26, start = addDays(weekStart(today), -(N - 1) * 7);
     const cols = ['#f1f5f9', '#dbeafe', '#93c5fd', '#3b82f6', '#1d4ed8'], C = 13, G = 3, LP = 30, TP = 16;
     let g = '', hit = 0, act = 0, past = 0, lastMonth = -1, lastCol = -9;
     for (let c = 0; c < N; c++) for (let rw = 0; rw < 7; rw++) {
@@ -2388,8 +2406,8 @@
 
   // workouts: this week, the Move goal, a streak and 8 weeks of minutes
   function workoutCard() {
-    const v = ptv(), need = v.moveMin * 60, today = todayStr(), by = {}, cnt = {};
-    live(data.sessions).forEach((s) => { if (skind(s) !== 'study' && skind(s) !== 'sleep' && isWorkout(s)) { by[s.date] = (by[s.date] || 0) + s.seconds; cnt[s.date] = (cnt[s.date] || 0) + 1; } });
+    const v = ptv(), need = v.moveMin * 60, today = progToday(), by = {}, cnt = {};
+    live(data.sessions).forEach((s) => { if (skind(s) !== 'study' && skind(s) !== 'sleep' && isWorkout(s)) { by[sdate(s)] = (by[sdate(s)] || 0) + s.seconds; cnt[sdate(s)] = (cnt[sdate(s)] || 0) + 1; } });
     const ws = weekStart(today), days = Array.from({ length: 7 }, (_, i) => addDays(ws, i));
     const wkSec = days.reduce((n, d) => n + (by[d] || 0), 0), wkN = days.reduce((n, d) => n + (cnt[d] || 0), 0);
     let hit = 0, counted = 0; days.forEach((d) => { if (d <= today && !isRest(d)) { counted++; if (need && (by[d] || 0) >= need) hit++; } });
@@ -2447,15 +2465,15 @@
   function pageProgress() {
     const p = ui.prog, r = rangeOf(), studyMap = studyDayMap();
     const wr = p.mode === 'week' ? weekReview(r.from) : null;
-    const all = live(data.sessions).filter((s) => s.date >= r.from && s.date <= r.to);
+    const all = live(data.sessions).filter((s) => sdate(s) >= r.from && sdate(s) <= r.to);
     const tot = totals(all);
     const nDays = daysBetween(r.from, r.to);
-    const today = todayStr();
+    const today = progToday();
     const elapsedDays = Math.max(1, Math.min(nDays, daysBetween(r.from, r.to < today ? r.to : today)));
     const perDay = {};
-    all.forEach((s) => { (perDay[s.date] = perDay[s.date] || { study: 0, break: 0, neutral: 0, sleep: 0 })[skind(s)] += s.seconds; });
+    all.forEach((s) => { (perDay[sdate(s)] = perDay[sdate(s)] || { study: 0, break: 0, neutral: 0, sleep: 0 })[skind(s)] += s.seconds; });
     let gapSum = 0;
-    Object.keys(perDay).forEach((d) => { const g = dayStats(d).gapBreak; perDay[d].break += g; gapSum += g; });
+    Object.keys(perDay).forEach((d) => { const g = nightOn() ? (() => { const [w0, w1] = shiftWin(d); return shiftGaps(all.filter((s) => sdate(s) === d), w0, w1).gapBreak; })() : dayStats(d).gapBreak; perDay[d].break += g; gapSum += g; });
     tot.break += gapSum; // time between entries counts as break
     const sleepNights = Object.values(perDay).filter((x) => x.sleep > 0).length;
     const rated = all.filter((s) => s.focus && isWork(s)), avgFocus = rated.length ? rated.reduce((n, s) => n + s.focus, 0) / rated.length : 0;
@@ -2468,6 +2486,7 @@
         <div class="seg">
           ${['week', 'month', 'custom'].map((m) => `<button class="${p.mode === m ? 'on' : ''}" data-action="prog-mode" data-v="${m}">${m[0].toUpperCase() + m.slice(1)}</button>`).join('')}
         </div>
+        ${modeSeg('mode-set')}
         ${p.mode === 'custom' ? `
           <input type="date" data-change="prog-from" value="${p.from}"><span class="note">to</span><input type="date" data-change="prog-to" value="${p.to}">`
         : `
@@ -2518,7 +2537,7 @@
 
   function pauseCardOld(r) {
     const ps = live(data.pauses).filter((p) => p.date >= r.from && p.date <= r.to);
-    const ss = live(data.sessions).filter((s) => s.date >= r.from && s.date <= r.to && skind(s) === 'study' && s.pausedSec !== undefined);
+    const ss = live(data.sessions).filter((s) => sdate(s) >= r.from && sdate(s) <= r.to && skind(s) === 'study' && s.pausedSec !== undefined);
     if (!ps.length && !ss.length) return '';
     const net = ss.reduce((n, s) => n + s.seconds, 0), pz = ss.reduce((n, s) => n + (s.pausedSec || 0), 0), score = net + pz ? Math.round(net / (net + pz) * 100) : null;
     const by = {}; ps.forEach((p) => { const k = p.reason || 'none'; (by[k] = by[k] || { sec: 0, n: 0 }); by[k].sec += p.seconds; by[k].n++; });
@@ -2586,7 +2605,7 @@
   function heatmap(r, perDay) {
     const goal = data.settings.dailyGoalMin * 60 || 4 * 3600;
     const first = parseYmd(r.from), lead = (first.getDay() + 6) % 7;
-    const today = todayStr();
+    const today = progToday();
     let h = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => `<div class="dow">${d}</div>`).join('');
     h += '<div class="blank"></div>'.repeat(lead);
     const n = daysBetween(r.from, r.to);
@@ -2632,8 +2651,10 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 162, APP_DATE = '16 Dec 2026';
+  const APP_VERSION = 164, APP_DATE = '17 Dec 2026';
   const CHANGELOG = [
+    [164, '17 Dec', 'Meditation is now a free break, like a meal or a shower: up to 30 minutes (35 with grace) between rounds without using your break bank or an emergency break. Take it in one go or in several separate meditations, from the break picker or by logging / starting Meditation from the activity list. The break picker now lets a meditation run up to 30 minutes.'],
+    [163, '17 Dec', 'Day / Night mode. A switch at the top of Settings (before the daily goal) with the same switch on the Progress tab. Night mode counts 8 am to 8 am, like the Summary\'s Night view: the Summary opens on Night, the goals on the Rewards page (daily study goal, every subject today, stretch goal) count the night, and Progress groups your study into nights. Points, loot and streaks still use the calendar day.'],
     [162, '16 Dec', 'Rewards: the Good habit tick is now a Bad habit tick. Ticked rewards are less likely to drop from chain loot (x0.5 by default, change it in Point settings) and show a 🚫 in the Shop. The old good-habit boost is gone.'],
     [161, '15 Dec', 'Habits now opens on phone too. New Sleepy checklist on the Habits page: tap I\'m sleepy and work through 6 steps (move, cold water, bright light, active work, caffeine or a snack, a short nap). The nap step has an alarm that keeps ringing until you tap I\'m awake, and on Android a button that also sets a timer in your Clock app.'],
     [160, '15 Dec', 'Fix: opening the app (or coming back to it) now syncs first, and no loot or round rewards are paid until that sync finishes. Before, an old running timer on your phone could pay loot for hours you had already stopped on the PC.'],
@@ -2805,7 +2826,7 @@
         `You get all three back when the chain resets. Over the limit, the normal rules apply.`,
         `Minutes before and after the emergency break that you did not log are forgiven, up to 50 minutes in total from your last study to the next.`,
         `<b>Need longer?</b> On a running 10 minute break, tap it to turn it into your emergency break. If you come back 15 to 35 minutes late and you still have emergency breaks left, the app asks if it was an emergency.`,
-        `A logged <b>shower or meal</b> (a routine category) between rounds also allows up to 30 minutes without using one of your emergency breaks.`,
+        `A logged <b>shower or meal</b> (a routine category) between rounds also allows up to 30 minutes without using one of your emergency breaks. <b>Meditation</b> is a free break too, the same way: up to 30 minutes (35 with grace), in one go or as several separate meditations, from the break picker or logged from the activity list.`,
         `The round pill shows your real round time and the <b>back by</b> time; tap it for the breakdown.`])}
       ${sec('Workouts and the Move goal', [
         `<b>Move goal:</b> <b>${v.moveMin} minutes</b> of workout in a day earns <b>+${v.move}</b>. A session counts when its name or category has workout, exercise, gym, yoga, fitness, walk, run, jog, stretch, cardio, cycling, swim or sport in it. Workout time also pays ${v.workout30} points per 30 minutes (up to ${v.workoutMax} blocks a day).`,
@@ -2867,6 +2888,7 @@
           ${installCard()}
           <div class="card">
             <h2>Settings &amp; backup <small class="ver" title="Released ${APP_DATE}">v${APP_VERSION}</small></h2>
+            <div class="field"><label>Day or night mode</label>${modeSeg('mode-set')}<p class="note" style="margin-top:6px">Day counts goals from 12 am to 12 am. Night counts 8 am to 8 am, like the Summary's Night view, on the Summary, the Rewards goals and the Progress tab. Points, loot and streaks still use the calendar day.</p></div>
             <div class="field"><label>Daily study goal (minutes)</label>
               <input type="number" min="0" max="1440" step="15" data-change="goal" value="${data.settings.dailyGoalMin}">${goalListHtml()}</div>
             <div class="field"><label>Longest gap counted as break (minutes)</label>
@@ -5076,15 +5098,16 @@
   }
   function goalsCardHtml(pts) {
     const v = ptv(), today = pts.today, now = Date.now(), td = pts.days[today];
-    const goalSec = data.settings.dailyGoalMin * 60, st = pts.studyToday;
+    const goalSec = data.settings.dailyGoalMin * 60, st = nightOn() ? studyInWin(today) : pts.studyToday;
     const sess = live(data.sessions).filter((s) => s.date === today), tm = data.timer;
+    const wsess = nightOn() ? (() => { const [w0, w1] = shiftWin(nightEnd(today)); return live(data.sessions).filter((s) => s.start >= w0 && s.start < w1); })() : sess;
     const tmEl = tm ? Math.round(elapsedMs(tm) / 1000) : 0;
     const earnedLabels = new Set(((td && td.items) || []).map((i) => itemKey(i.label)));
     const goals = [];
     const push = (g) => goals.push(g);
-    const eod = new Date(); eod.setHours(24, 0, 0, 0);
+    const eod = new Date(); if (nightOn()) eod.setTime(shiftWin(nightEnd(today))[1]); else eod.setHours(24, 0, 0, 0);
     const dayLeft = Math.max(0, Math.round((eod.getTime() - now) / 1000));
-    const more = (need, have) => { const l = Math.max(0, need - have); return l ? `${short(l)} more to go${l > dayLeft ? ' · not reachable before midnight' : ''}` : ''; };
+    const more = (need, have) => { const l = Math.max(0, need - have); return l ? `${short(l)} more to go${l > dayLeft ? ` · not reachable before ${nightOn() ? '8 am' : 'midnight'}` : ''}` : ''; };
     const earnedFor = (re) => ((td && td.items) || []).filter((i) => re.test(i.label)).reduce((n, i) => n + i.pts, 0);
     // 1. plan the day
     if (v.plan > 0) {
@@ -5160,7 +5183,7 @@
     { const subs = live(data.subjects).filter((s) => !s.noWeekly && live(data.topics).some((t) => t.subjectId === s.id));
       if (subs.length >= 2 && (v.subjDay > 0 || v.missSubject > 0)) {
         const tmap = new Map(live(data.topics).map((t) => [t.name.toLowerCase(), t])), ss = new Map(subs.map((x) => [x.id, 0]));
-        sess.forEach((x) => weeklySubjectIds(x, tmap).forEach((id) => { if (ss.has(id)) ss.set(id, ss.get(id) + x.seconds); }));
+        wsess.forEach((x) => weeklySubjectIds(x, tmap).forEach((id) => { if (ss.has(id)) ss.set(id, ss.get(id) + x.seconds); }));
         if (tm) weeklySubjectIds(tm, tmap).forEach((id) => { if (ss.has(id)) ss.set(id, ss.get(id) + tmEl); });
         const need = subjNeed(v), okn = subs.filter((x) => ss.get(x.id) >= need).length, miss = subs.filter((x) => ss.get(x.id) < need);
         push({ id: 'subjday', name: 'Every subject today', pts: v.subjDay, state: !miss.length ? 'done' : 'open', pct: okn / subs.length * 100,
@@ -5560,9 +5583,10 @@
     const ems = sessList.filter((s) => s.emergency).map((s) => s.start);
     if (tmLive && tmLive.emergency) ems.push(tmLive.startWall);
     const rcat = new Set(live(data.categories).filter((c) => c.earn && c.earn.pts > 0 && c.kind === 'neutral').map((c) => c.id));
+    const isMed = (s) => kindOf(s.type) === 'neutral' && isMeditation(s); // v164: a meditation is a free break like a meal or a shower
     const isWo = (s) => (kindOf(s.type) === 'neutral' && isWorkout(s)) || (kindOf(s.type) === 'break' && !!s.active); // v107: the Active break from the break picker is a workout too: a workout (not the 10 minute active break): up to an hour of it is free between rounds
-    const rts = sessList.filter((s) => (rcat.has(s.type) || isWo(s)) && !s.emergency && s.seconds >= (isWo(s) ? 300 : 60)).map((s) => ({ t0: s.start, sec: s.seconds, w: isWo(s), ty: s.type }));
-    if (tmLive && (rcat.has(tmLive.type) || isWo(tmLive)) && !tmLive.emergency && elapsedMs(tmLive) >= 60000) rts.push({ t0: tmLive.startWall, sec: Math.round(elapsedMs(tmLive) / 1000), w: isWo(tmLive), ty: tmLive.type }); // a shower, meal or workout that is running right now counts too
+    const rts = sessList.filter((s) => (rcat.has(s.type) || isWo(s) || isMed(s)) && !s.emergency && s.seconds >= (isWo(s) ? 300 : 60)).map((s) => ({ t0: s.start, sec: s.seconds, w: isWo(s), ty: s.type }));
+    if (tmLive && (rcat.has(tmLive.type) || isWo(tmLive) || isMed(tmLive)) && !tmLive.emergency && elapsedMs(tmLive) >= 60000) rts.push({ t0: tmLive.startWall, sec: Math.round(elapsedMs(tmLive) / 1000), w: isWo(tmLive), ty: tmLive.type }); // a shower, meal or workout that is running right now counts too
     rts.sort((a, b) => a.t0 - b.t0); // two logged breaks of the same kind at the same time count once
     for (let i = 1, end = rts.length ? rts[0].t0 + rts[0].sec * 1000 : 0; i < rts.length; i++) { const x = rts[i], ov = Math.max(0, Math.round((end - x.t0) / 1000)); if (ov > 0) { x.t0 += ov * 1000; x.sec = Math.max(0, x.sec - ov); } end = Math.max(end, x.t0 + x.sec * 1000); }
     for (let i = rts.length - 1; i >= 0; i--) if (rts[i].sec < 1) rts.splice(i, 1);
@@ -5857,11 +5881,12 @@
   const BK_ICONS = [[/medit|mindful|breath|pranayam|dhyan/i, '🧘'], [/meal|breakfast|lunch|dinner|food|snack/i, '🍽️'], [/shower|bath/i, '🚿'], [/nap|sleep/i, '😴'], [/walk|run|jog|stretch|exercise|workout|gym|yoga|sport/i, '🚶'], [/call|phone|family|friend|home/i, '📞'], [/tea|coffee|chai/i, '☕'], [/music|song/i, '🎧'], [/read|book/i, '📖'], [/pray|puja/i, '🙏']];
   const bkIcon = (c) => c.brkIcon || (BK_ICONS.find(([re]) => re.test(c.name || '')) || [0, '🌿'])[1];
   const bkEarn = (c) => !!(c.earn && c.earn.pts > 0);
-  const retWin = (t, rs) => { const base = rs && rs.bankOn ? rs.allow : ROUND_RET; if (t && t.roundBreak && t.active && rs && rs.bankOn) return base + Math.min(ROUND_WORK_FREE, t.targetSec || 0); return t && t.roundBreak && t.type !== 'break' && bkEarn(cat(t.type)) ? Math.max(ROUND_EM_MAX, base) : base; }; // how long after your last study you may be back: 15 min, or 35 for a break with a rewarded activity (meal, shower...)
+  const bkFree = (c) => bkEarn(c) || (c.kind === 'neutral' && isMeditation({ type: c.id, topic: '' })); // v164: meditation is a free break too
+  const retWin = (t, rs) => { const base = rs && rs.bankOn ? rs.allow : ROUND_RET; if (t && t.roundBreak && t.active && rs && rs.bankOn) return base + Math.min(ROUND_WORK_FREE, t.targetSec || 0); return t && t.roundBreak && t.type !== 'break' && bkFree(cat(t.type)) ? Math.max(ROUND_EM_MAX, base) : base; }; // how long after your last study you may be back: 15 min, or 35 for a break with a rewarded activity (meal, shower...)
   const bkOn = (c) => c.kind === 'neutral' && (c.brk !== undefined ? !!c.brk : bkEarn(c) || isMeditation({ type: c.id, topic: '' }));
   const bkLen = (c) => { // rewarded activities may run up to 30 minutes (the chain allows 35); the others stay within the 15 minute window
     const dflt = /meal|breakfast|lunch|dinner|food/i.test(c.name || '') ? 20 : /shower|bath/i.test(c.name || '') ? 15 : 10;
-    return Math.min(bkEarn(c) ? 30 : 10, Math.max(5, c.brkMin || dflt, bkEarn(c) ? (c.earn.min || 0) : 0));
+    return Math.min(bkFree(c) ? 30 : 10, Math.max(5, c.brkMin || dflt, bkEarn(c) ? (c.earn.min || 0) : 0));
   };
   function breakActs() {
     const v = ptv(), td = todayStr(), list = live(data.sessions).filter((x) => x.date === td);
@@ -5872,9 +5897,9 @@
     live(data.categories).filter(bkOn).forEach((c) => {
       const len = bkLen(c), med = isMeditation({ type: c.id, topic: '' });
       let pts = 0, note = 'No reward. It keeps your chain and tells the app what you did.';
-      if (med) { const done = list.filter((x) => skind(x) !== 'study' && skind(x) !== 'sleep' && isMeditation(x)).reduce((n, x) => n + x.seconds, 0) / 60; pts += Math.round(Math.min(len, Math.max(0, v.meditateMax * 30 - done)) * v.meditate30 / 30); note = 'Paid by the minute of meditation.'; }
+      if (med) { const done = list.filter((x) => skind(x) !== 'study' && skind(x) !== 'sleep' && isMeditation(x)).reduce((n, x) => n + x.seconds, 0) / 60; pts += Math.round(Math.min(len, Math.max(0, v.meditateMax * 30 - done)) * v.meditate30 / 30); note = 'Paid by the minute of meditation. Up to 30 minutes is a free break: your chain is kept and the bank is not used.'; }
       if (bkEarn(c)) { const have = list.filter((x) => x.type === c.id && x.seconds >= (c.earn.min || 0) * 60).length; if (have < (c.earn.max || 1) && len >= (c.earn.min || 0)) pts += c.earn.pts; note = `Earns +${c.earn.pts} when it lasts ${c.earn.min || 1}+ minutes${(c.earn.max || 1) > 1 ? ` (up to ${c.earn.max} a day)` : ''}. Up to 30 minutes keeps your chain.`; }
-      acts.push({ id: c.id, kind: 'cat', cat: c, name: c.name, icon: bkIcon(c), len, pts, note, long: bkEarn(c) });
+      acts.push({ id: c.id, kind: 'cat', cat: c, name: c.name, icon: bkIcon(c), len, pts, note, long: bkFree(c) });
     });
     return acts;
   }
@@ -6121,6 +6146,7 @@
       if (s) softDelete(s, `Deleted "${s.topic}"`);
     },
 
+    'mode-set': (el) => setNightMode(el.dataset.v === 'night'),
     'prog-mode': (el) => { ui.prog.mode = el.dataset.v; render(); },
     'prog-prev': () => progStep(-1),
     'prog-next': () => progStep(1),
