@@ -2632,8 +2632,9 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 161, APP_DATE = '15 Dec 2026';
+  const APP_VERSION = 162, APP_DATE = '16 Dec 2026';
   const CHANGELOG = [
+    [162, '16 Dec', 'Rewards: the Good habit tick is now a Bad habit tick. Ticked rewards are less likely to drop from chain loot (x0.5 by default, change it in Point settings) and show a 🚫 in the Shop. The old good-habit boost is gone.'],
     [161, '15 Dec', 'Habits now opens on phone too. New Sleepy checklist on the Habits page: tap I\'m sleepy and work through 6 steps (move, cold water, bright light, active work, caffeine or a snack, a short nap). The nap step has an alarm that keeps ringing until you tap I\'m awake, and on Android a button that also sets a timer in your Clock app.'],
     [160, '15 Dec', 'Fix: opening the app (or coming back to it) now syncs first, and no loot or round rewards are paid until that sync finishes. Before, an old running timer on your phone could pay loot for hours you had already stopped on the PC.'],
     [159, '15 Dec', 'Today\'s journal on the Today page is always open, even with a PIN set (other days and the Journal page stay locked). New 🕒 button in the journal toolbar types the current time at the cursor.'],
@@ -4206,9 +4207,9 @@
   };
   const bedEarly = (s, v) => { if (skind(s) !== 'sleep' || s.seconds < v.bedMinH * 3600) return false; const t = new Date(s.start), tod = t.getHours() * 60 + t.getMinutes(); return tod >= 1080 || tod < v.bedBy; };
   const PAUSE_FEE_FROM = Date.UTC(2026, 10, 26, 23, 0); // 04:30 IST on 27 Nov 2026: pauses before the fee existed stay free
-  const PT_DEFAULTS = { goodMult: 2, msR4: 0, msR6: 0, msR8: 0, bigR4: 0.5, bigR6: 1, bigR8: 2, recBonus: 25, tenMin: 5, tenMax: 3, bedBonus: 15, bedBy: 30, bedMinH: 5, heldBonus: 15, heldFrom: 480, heldTo: 840, heldMinH: 4, pauseFee: 5, cleanBonus: 5, ytPrice5: 15, ytPrice15: 30, ytPrice: 50, ytMin: 30, ytPagePct: 25, clPrice: 40, clMin: 15, claudeStudy: 0, ottPrice: 60, ottMin: 30, study30: 10, workout30: 10, workoutMax: 3, moveMin: 20, move: 40, missMove: 10, activeBrk: 5, activeMax: 3, fuel: 5, goal: 50, stretchMin: 540, stretch: 100, plan: 15, loanFee: 25, loanMax: 1500, loanShare: 50, planWindow: 60, earlyFloor: 50, blockH: 30, blockM: 20, blockL: 10, roundBase: 10, roundStep: 5, roundCap: 40, restorePct: 100, restoreMax: 0, restoreStep: 0, routineCap: 10, subjDay: 30, subjMin: 20, missSubject: 5, checkin: 5, journal: 5, sleep: 5, streak3: 20, streak7: 50, streak30: 150, allSubjects: 50, missGoal: 20, missBlock: 10, cap: 30, meditate30: 10, meditateMax: 2, earlyStart: 15, earlyWin: 60, wakeSteady: 10, wakeWin: 30, revise: 10, weak: 15, weakMin: 30, noMiss: 25, boss: 300, mini: 100, miniStep: 15, weekGoalH: 20, perfectWeek: 100, improve: 30, comeback: 20, comebackMin: 60, streak14: 30, mile50: 50, mile100: 100, mile250: 250, weekReview: 15, mock: 30, mockBeat: 15, discPct: 30 };
+  const PT_DEFAULTS = { badMult: 0.5, msR4: 0, msR6: 0, msR8: 0, bigR4: 0.5, bigR6: 1, bigR8: 2, recBonus: 25, tenMin: 5, tenMax: 3, bedBonus: 15, bedBy: 30, bedMinH: 5, heldBonus: 15, heldFrom: 480, heldTo: 840, heldMinH: 4, pauseFee: 5, cleanBonus: 5, ytPrice5: 15, ytPrice15: 30, ytPrice: 50, ytMin: 30, ytPagePct: 25, clPrice: 40, clMin: 15, claudeStudy: 0, ottPrice: 60, ottMin: 30, study30: 10, workout30: 10, workoutMax: 3, moveMin: 20, move: 40, missMove: 10, activeBrk: 5, activeMax: 3, fuel: 5, goal: 50, stretchMin: 540, stretch: 100, plan: 15, loanFee: 25, loanMax: 1500, loanShare: 50, planWindow: 60, earlyFloor: 50, blockH: 30, blockM: 20, blockL: 10, roundBase: 10, roundStep: 5, roundCap: 40, restorePct: 100, restoreMax: 0, restoreStep: 0, routineCap: 10, subjDay: 30, subjMin: 20, missSubject: 5, checkin: 5, journal: 5, sleep: 5, streak3: 20, streak7: 50, streak30: 150, allSubjects: 50, missGoal: 20, missBlock: 10, cap: 30, meditate30: 10, meditateMax: 2, earlyStart: 15, earlyWin: 60, wakeSteady: 10, wakeWin: 30, revise: 10, weak: 15, weakMin: 30, noMiss: 25, boss: 300, mini: 100, miniStep: 15, weekGoalH: 20, perfectWeek: 100, improve: 30, comeback: 20, comebackMin: 60, streak14: 30, mile50: 50, mile100: 100, mile250: 250, weekReview: 15, mock: 30, mockBeat: 15, discPct: 30 };
   const PT_LABELS = [
-    ['goodMult', 'Good-habit rewards: chance multiplier in chain loot (1 = same as others)'],
+    ['badMult', 'Bad-habit rewards: chance multiplier in chain loot (1 = same as others, 0.5 = half as likely)'],
     ['study30', 'Study, per 30 minutes (paid per minute)'], ['workout30', 'Workout, per 30 minutes (paid per minute)'], ['workoutMax', 'Workout: most 30-minute blocks counted per day'], ['moveMin', 'Move goal: minutes of workout in a day'], ['move', 'Move goal reached (workout)'], ['missMove', 'Move goal missed, no workout: penalty (not on rest days)'], ['activeBrk', 'Active break (8+ minutes of workout in a focus-round break): reward'], ['activeMax', 'Active break (workout): most counted per day'], ['fuel', 'Fuel bonus: percent extra on study-minute points on workout days (Move goal reached)'], ['meditate30', 'Meditation, per 30 minutes (paid per minute)'], ['meditateMax', 'Meditation: most 30-minute blocks counted per day'], ['goal', 'Daily goal reached'], ['stretchMin', 'Stretch goal (minutes of study)'], ['stretch', 'Stretch goal reached (bonus on top)'], ['plan', 'Planned the day early'], ['planWindow', 'Plan within this many minutes of waking'], ['earlyFloor', 'Finish a block early: minimum % of the planned time'], ['loanFee', 'Loan fee (%, charged up front)'], ['loanMax', 'Loan: maximum amount'], ['loanShare', 'Loan auto-repay share of daily earnings (%)'],
     ['blockM', 'Study block done: reward per hour of block length (30 min pays half, max 3 hours)'], ['routineCap', 'Routine logging (meals, shower…): maximum points per day'], ['roundBase', 'Focus round 2 reward (1h of study, then a break and back in 15 min)'], ['roundStep', 'Focus rounds: extra for each round after'], ['roundCap', 'Focus rounds: maximum reward'], ['subjDay', 'Every subject studied today: reward'], ['subjMin', 'Minutes of study per subject to count today'], ['missSubject', 'Subject skipped today: penalty each'],
     ['msR4', 'Chain loot, Round 4: bonus points (0 = prize only)'], ['msR6', 'Chain loot, Round 6: bonus points (0 = prize only)'], ['msR8', 'Chain loot, Round 8 and every 2 rounds after (10, 12, 14…): bonus points (0 = prize only)'], ['bigR4', 'Chain prize at Round 4: total chance (%) of a 1,999+ point reward'], ['bigR6', 'Chain prize at Round 6: total chance (%) of a 1,999+ point reward'], ['bigR8', 'Chain prize at Round 8 and after: total chance (%) of a 1,999+ point reward'], ['recBonus', 'New personal-best chain bonus'], ['tenMin', 'Just 10 minutes: bonus for reaching 10 minutes (0 = off)'], ['tenMax', 'Just 10 minutes: most bonuses per day'], ['checkin', 'Evening check-in'], ['journal', 'Journal entry'], ['sleep', 'Sleep logged'], ['bedBonus', 'Early bedtime bonus (a sleep entry that starts before the cutoff; 0 = off)'], ['bedBy', 'Early bedtime cutoff, in minutes after midnight (30 = 12:30 am)'], ['bedMinH', 'Early bedtime: least hours of sleep that count'], ['heldBonus', 'Held out till morning (night shift): bonus when your sleep starts in the morning window and you did not sleep earlier that night (0 = off)'], ['heldFrom', 'Held out till morning: window opens, in minutes after midnight (480 = 8 am)'], ['heldTo', 'Held out till morning: window closes, in minutes after midnight (840 = 2 pm)'], ['heldMinH', 'Held out till morning: least hours of sleep that count'],
@@ -4937,18 +4938,18 @@
       </div>
       <div class="field"><label>Unlocks the OTT sites for (hours, 0 = no)</label><input type="number" id="rw-ott" min="0" max="24" step="0.5" value="${r.ottH || 0}"></div>
       <div class="field"><label>While you owe a loan</label><select id="rw-debt"><option value="0" ${!r.allowDebt ? 'selected' : ''}>Blocked until the loan is repaid</option><option value="1" ${r.allowDebt ? 'selected' : ''}>Still allowed (small rewards)</option></select></div>
-      <label class="chk"><input type="checkbox" id="rw-good" ${r.good ? 'checked' : ''}> 🌱 Good habit <span class="note">(more likely to drop from chain loot${ptv().goodMult > 1 ? `, ×${ptv().goodMult}` : ''})</span></label>
+      <label class="chk"><input type="checkbox" id="rw-bad" ${r.bad ? 'checked' : ''}> 🚫 Bad habit <span class="note">(less likely to drop from chain loot${ptv().badMult < 1 ? `, ×${ptv().badMult}` : ''})</span></label>
       <div class="field"><label>Why this price? <span class="note">(optional, only you see it)</span></label><textarea id="rw-note" rows="2" maxlength="400" placeholder="e.g. Costs a lot because it ate my evenings last month">${esc(r.note || '')}</textarea></div>
       <p class="note">The price rise applies for each time you redeemed it in the last 7 days, so a snack cannot become an everyday habit.</p>`, () => {
       const name = $('#rw-name').value.trim(), cost = parseInt($('#rw-cost').value, 10);
       if (!name) { toast('Give the reward a name'); return false; }
       if (!(cost >= 1)) { toast('Enter a cost of at least 1 point'); return false; }
       const rec = existing || { id: uid() };
-      const nv = { name, cost, limit: $('#rw-limit').value, needsGoal: $('#rw-goal').value === '1', rise: Math.max(0, parseFloat($('#rw-rise').value) || 0), special: $('#rw-special').value, allowDebt: $('#rw-debt').value === '1', good: $('#rw-good').checked };
-      const old = existing ? { cost: rec.cost, limit: rec.limit || 'none', needsGoal: !!rec.needsGoal, rise: rec.rise || 0, special: rec.special || '', allowDebt: !!rec.allowDebt, good: !!rec.good } : null;
+      const nv = { name, cost, limit: $('#rw-limit').value, needsGoal: $('#rw-goal').value === '1', rise: Math.max(0, parseFloat($('#rw-rise').value) || 0), special: $('#rw-special').value, allowDebt: $('#rw-debt').value === '1', bad: $('#rw-bad').checked };
+      const old = existing ? { cost: rec.cost, limit: rec.limit || 'none', needsGoal: !!rec.needsGoal, rise: rec.rise || 0, special: rec.special || '', allowDebt: !!rec.allowDebt, bad: !!rec.bad } : null;
       if (existing && ptLocked()) Object.assign(nv, old); // cost and rules stay as they were while locked
       Object.assign(rec, { name: nv.name, cost: nv.cost, limit: nv.limit, needsGoal: nv.needsGoal, rise: nv.rise, allowDebt: nv.allowDebt });
-      if (nv.good) rec.good = true; else delete rec.good;
+      if (nv.bad) rec.bad = true; else delete rec.bad; delete rec.good;
       if (nv.special) rec.special = nv.special; else delete rec.special;
       { const oh = Math.max(0, Math.min(24, parseFloat(($('#rw-ott') || {}).value) || 0)); if (oh > 0 && !nv.special) rec.ottH = oh; else delete rec.ottH; }
       { const ic = ($('#rw-icon').value || '').trim(); if (ic) rec.icon = ic; else delete rec.icon; }
@@ -4961,7 +4962,7 @@
         if (old.limit !== nv.limit) ch.push(`limit ${LIMITS[old.limit]} → ${LIMITS[nv.limit]}`);
         if (old.needsGoal !== nv.needsGoal) ch.push(nv.needsGoal ? 'now needs the daily goal' : 'no longer needs the daily goal');
         if (old.allowDebt !== nv.allowDebt) ch.push(nv.allowDebt ? 'now allowed while in debt' : 'now blocked while in debt');
-        if (old.good !== nv.good) ch.push(nv.good ? 'marked as a good habit' : 'no longer a good habit');
+        if (old.bad !== nv.bad) ch.push(nv.bad ? 'marked as a bad habit' : 'no longer a bad habit');
         if (old.rise !== nv.rise) ch.push(`price rise ${old.rise}% → ${nv.rise}%`);
         if (old.special !== nv.special) ch.push(nv.special ? `type set to ${SPECIAL_NAMES[nv.special] || nv.special}` : 'now a normal reward');
         if (ch.length) ptLog(`Reward "${nv.name}": ${ch.join(', ')}`);
@@ -5254,7 +5255,7 @@
         ${st.ok ? '<span class="shop-tag">READY</span>' : ''}
         <span class="shop-price">${st.free ? 'Free' : st.price.toLocaleString('en-IN')}</span>
         <div class="shop-ic" style="background:${rwTint(ic)}">${esc(ic)}</div>
-        <h3>${esc(r.name)}${r.good ? ' <span title="Good habit: likelier chain loot">🌱</span>' : ''}${r.note ? ` <button class="rw-info" data-action="rw-note" data-id="${r.id}" aria-label="Why this price" title="Why this price">ⓘ</button>` : ''}</h3><p>${esc(meta(r, st))}</p>
+        <h3>${esc(r.name)}${r.bad ? ' <span title="Bad habit: less likely chain loot">🚫</span>' : ''}${r.note ? ` <button class="rw-info" data-action="rw-note" data-id="${r.id}" aria-label="Why this price" title="Why this price">ⓘ</button>` : ''}</h3><p>${esc(meta(r, st))}</p>
         ${st.ok ? `<button class="btn primary" data-action="rw-redeem" data-id="${r.id}">Redeem</button>`
           : `<div class="bar"><i style="width:${pct}%"></i></div><div class="shop-need">${esc(st.why)}</div>`}
         <div class="shop-manage"><button class="linkbtn" data-action="rw-edit" data-id="${r.id}">Edit</button><button class="linkbtn dng" data-action="rw-del" data-id="${r.id}">Delete</button></div>
@@ -5403,7 +5404,7 @@
     const pool = live(data.rewards).filter((r) => !r.special && r.cost > 0 && r.name);
     if (!pool.length) return [];
     const exp = k >= 8 ? 1.4 : k >= 6 ? 1.8 : 2.2; // a higher milestone flattens the curve, so mid-priced rewards gain
-    const gm = Math.max(0.1, ptv().goodMult || 1), raw = pool.map((r) => ({ r, w: (r.good ? gm : 1) / Math.pow(r.cost + 250, exp) })); // v153: good-habit rewards are likelier
+    const bm = Math.max(0.05, ptv().badMult == null ? 0.5 : ptv().badMult), raw = pool.map((r) => ({ r, w: (r.bad ? bm : 1) / Math.pow(r.cost + 250, exp) })); // v153: good-habit rewards are likelier
     const big = raw.filter((x) => x.r.cost >= MS_BIG), rest = raw.filter((x) => x.r.cost < MS_BIG);
     if (!rest.length) return [];
     const bigShare = big.length ? Math.max(0, Math.min(100, ptv()['bigR' + msKey(k)] ?? 1)) / 100 : 0;
