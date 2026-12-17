@@ -1403,7 +1403,7 @@
   const sdate = (s) => (nightOn() ? nightKeyOf(sessT(s)) : s.date);
   const progToday = () => (nightOn() ? nightEnd(todayStr()) : todayStr());
   function studyInWin(d) {
-    const [w0, w1] = shiftWin(nightEnd(d)); let n = live(data.sessions).filter((s) => skind(s) === 'study' && s.start >= w0 && s.start < w1).reduce((a, s) => a + s.seconds, 0);
+    const [w0, w1] = ptWin(d); let n = live(data.sessions).filter((s) => skind(s) === 'study' && s.start >= w0 && s.start < w1).reduce((a, s) => a + s.seconds, 0);
     const tm = data.timer; if (tm && skind(tm) === 'study' && tm.startWall >= w0 && tm.startWall < w1) n += Math.round(elapsedMs(tm) / 1000);
     return n;
   }
@@ -1413,6 +1413,38 @@
     persist(true); render();
   }
   function modeSeg(action) { const on = nightOn(); return `<div class="seg">${[['day', '☀️ Day', !on], ['night', '🌙 Night', on]].map(([k, l, a]) => `<button class="${a ? 'on' : ''}" data-action="${action}" data-v="${k}">${l}</button>`).join('')}</div>`; }
+  // v165: points and penalties follow the night. settings.nightRuns = [{from, start, to?, endMs?}]: from = first night key, start = midnight of the switch day
+  // (that night is long so nothing is counted twice or lost); to/endMs close the run when night mode is turned off (the last night is stretched to midnight).
+  const midOf = (d) => parseYmd(d).getTime();
+  function ptKeyT(t, fallback) {
+    const rs = data.settings.nightRuns; if (!rs || !rs.length) return fallback;
+    for (let i = rs.length - 1; i >= 0; i--) { const r = rs[i]; if (t >= r.start && (r.endMs == null || t < r.endMs)) { let k = nightKeyOf(t); if (k < r.from) k = r.from; if (r.to && k > r.to) k = r.to; return k; } }
+    return fallback;
+  }
+  const ptKey = (s) => ptKeyT(sessT(s), s.date);
+  function ptTodayKey() {
+    const rs = data.settings.nightRuns; if (!rs || !rs.length) return todayStr();
+    const r = rs[rs.length - 1], now = Date.now();
+    if (r.endMs == null) { const k = nightKeyOf(now); return k < r.from ? r.from : k; }
+    return now < r.endMs ? r.to : todayStr();
+  }
+  const ptSkipDay = (d) => (data.settings.nightRuns || []).some((r) => ymd(new Date(r.start)) === d); // the switch day is covered by the long first night
+  const ptInRun = (d) => ptKeyT(midOf(d) + 4 * 3600000, null) !== null;
+  const ptDayEnd = (d) => midOf(d) + (ptInRun(d) ? SHIFT_H * 3600000 : 86400000) - 1;
+  function ptWin(key) { // the window of a night key, with the long first night and the stretched last night
+    let w0 = midOf(addDays(key, -1)) + SHIFT_H * 3600000, w1 = midOf(key) + SHIFT_H * 3600000;
+    (data.settings.nightRuns || []).forEach((r) => { if (r.from === key) w0 = Math.min(w0, r.start); if (r.to === key && r.endMs != null) w1 = r.endMs; });
+    return [w0, w1];
+  }
+  function nightRunSync() { // keep the runs in step with the Day / Night switch (also upgrades v163 / v164 data that has the switch on)
+    const rs = data.settings.nightRuns = data.settings.nightRuns || [], r = rs[rs.length - 1], open = !!(r && r.endMs == null);
+    if (nightOn() && !open) { const D = todayStr(); rs.push({ from: addDays(D, 1), start: midOf(D) }); touch(data.settings); setTimeout(() => persist(true), 0); }
+    else if (!nightOn() && open) {
+      if (nightKeyOf(Date.now()) <= r.from) rs.pop(); // switched off before the first night finished: nothing was counted yet
+      else { let k = nightKeyOf(Date.now()); if (k < r.from) k = r.from; r.to = k; r.endMs = midOf(addDays(k, 1)); }
+      touch(data.settings); setTimeout(() => persist(true), 0);
+    }
+  }
   function sumRange(d, period) {
     if (period === 'shift') return [addDays(d, -1), d];
     if (period === 'week') { const a = weekStart(d); return [a, addDays(a, 6)]; }
@@ -2651,8 +2683,9 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 164, APP_DATE = '17 Dec 2026';
+  const APP_VERSION = 165, APP_DATE = '17 Dec 2026';
   const CHANGELOG = [
+    [165, '17 Dec', 'Night mode now also drives your points and penalties. A night (8 am to 8 am) is the "day": the daily goal, every-subject goals, workout, meditation, rounds and the penalties (missed goal, skipped subjects, no workout) are worked out on the night and applied when it ends at 8 am. Everything before the switch-over stays exactly as it was, so your balance does not move. The first night is long (it starts at midnight of the day you switch) so nothing is counted twice or lost; turning night mode off stretches the last night the same way.'],
     [164, '17 Dec', 'Meditation is now a free break, like a meal or a shower: up to 30 minutes (35 with grace) between rounds without using your break bank or an emergency break. Take it in one go or in several separate meditations, from the break picker or by logging / starting Meditation from the activity list. The break picker now lets a meditation run up to 30 minutes.'],
     [163, '17 Dec', 'Day / Night mode. A switch at the top of Settings (before the daily goal) with the same switch on the Progress tab. Night mode counts 8 am to 8 am, like the Summary\'s Night view: the Summary opens on Night, the goals on the Rewards page (daily study goal, every subject today, stretch goal) count the night, and Progress groups your study into nights. Points, loot and streaks still use the calendar day.'],
     [162, '16 Dec', 'Rewards: the Good habit tick is now a Bad habit tick. Ticked rewards are less likely to drop from chain loot (x0.5 by default, change it in Point settings) and show a 🚫 in the Shop. The old good-habit boost is gone.'],
@@ -4630,15 +4663,16 @@
     skReset();
     refreshGoal();
     ptvClock = 0;
-    const cfg = data.pointsCfg; let v = ptv(); const today = todayStr(), now = Date.now();
+    nightRunSync();
+    const cfg = data.pointsCfg; let v = ptv(); const today = ptTodayKey(), now = Date.now();
     const start = cfg.startDate || today;
     const by = {}, actual = {};
     live(data.sessions).forEach((s) => {
-      (by[s.date] = by[s.date] || []).push(s);
+      (by[ptKey(s)] = by[ptKey(s)] || []).push(s);
       if (s.blockId) { const k = s.planDate + '|' + s.blockId; actual[k] = (actual[k] || 0) + s.seconds; }
     });
     const tm = data.timer, tmElapsed = tm ? Math.round(elapsedMs(tm) / 1000) : 0;
-    const studyDays = new Set(live(data.sessions).filter((s) => skind(s) === 'study').map((s) => s.date));
+    const studyDays = new Set(live(data.sessions).filter((s) => skind(s) === 'study').map((s) => ptKey(s)));
     const tmap = new Map(live(data.topics).map((t) => [t.name.toLowerCase(), t]));
     const subs = live(data.subjects).filter((s) => !s.noWeekly && live(data.topics).some((t) => t.subjectId === s.id));
     const reds = live(data.redemptions);
@@ -4651,16 +4685,16 @@
     let first = start;
     studyDays.forEach((d) => { if (d < first) first = d; });
     const bc = bossCtx();
-    const pauseMin = {}; live(data.pauses).forEach((p) => { if (p.start >= PAUSE_FEE_FROM) if (!p.free) pauseMin[p.date] = (pauseMin[p.date] || 0) + Math.floor(p.seconds / 60); });
+    const pauseMin = {}; live(data.pauses).forEach((p) => { if (p.start >= PAUSE_FEE_FROM) if (!p.free) { const pk = ptKeyT(p.start, p.date); pauseMin[pk] = (pauseMin[pk] || 0) + Math.floor(p.seconds / 60); } });
     const studyBy = {}, wakeBy = {}, topicDates = new Map(), mocks = [];
     const mockScore = (t) => { const m = /(\d+(?:\.\d+)?)\s*(?:%|\/\s*(\d+(?:\.\d+)?))/.exec(t || ''); if (!m) return null; const x = parseFloat(m[1]); return m[2] ? x / parseFloat(m[2]) * 100 : x; };
     const isMock = (s) => skind(s) === 'study' && /\b(mock|test)\b/i.test(s.topic || '');
     live(data.sessions).forEach((s) => {
       if (skind(s) === 'study') {
-        studyBy[s.date] = (studyBy[s.date] || 0) + s.seconds;
-        if (s.seconds >= 600) { const k = (s.topic || '').toLowerCase(); if (!topicDates.has(k)) topicDates.set(k, new Set()); topicDates.get(k).add(s.date); }
-        if (isMock(s)) { const sc = mockScore(s.topic); if (sc !== null) mocks.push({ date: s.date, start: s.start, sc }); }
-      } else if (skind(s) === 'sleep' && s.seconds >= 14400) { const w = s.start + s.seconds * 1000; if (!wakeBy[s.date] || s.seconds > wakeBy[s.date].sec) wakeBy[s.date] = { ms: w, sec: s.seconds }; }
+        studyBy[ptKey(s)] = (studyBy[ptKey(s)] || 0) + s.seconds;
+        if (s.seconds >= 600) { const k = (s.topic || '').toLowerCase(); if (!topicDates.has(k)) topicDates.set(k, new Set()); topicDates.get(k).add(ptKey(s)); }
+        if (isMock(s)) { const sc = mockScore(s.topic); if (sc !== null) mocks.push({ date: ptKey(s), start: s.start, sc }); }
+      } else if (skind(s) === 'sleep' && s.seconds >= 14400) { const w = s.start + s.seconds * 1000; const wk = ptKey(s); if (!wakeBy[wk] || s.seconds > wakeBy[wk].sec) wakeBy[wk] = { ms: w, sec: s.seconds }; }
     });
     mocks.sort((x, y) => x.start - y.start);
     const todMin = (ms) => { const t = new Date(ms); return t.getHours() * 60 + t.getMinutes(); };
@@ -4669,8 +4703,9 @@
     const days = {};
     let L = 0, A = 0, streakLen = 0, spent = 0, pending = 0, debt = 0, borrowed = 0, repaidAll = 0;
     for (let d = first, guard = 0; d <= today && guard < 4000; d = addDays(d, 1), guard++) {
+      if (ptSkipDay(d)) continue; // covered by the long first night
       const isToday = d === today, finished = !isToday;
-      ptvClock = isToday ? 0 : parseYmd(d).getTime() + 86400000 - 1; v = ptv(); // a finished day keeps the point values it had
+      ptvClock = isToday ? 0 : ptDayEnd(d); v = ptv(); // a finished day keeps the point values it had
       const goal = goalSecOn(d), boost = goalBoostOn(d);
       const list = by[d] || [];
       let study = list.filter((s) => skind(s) === 'study').reduce((n, s) => n + s.seconds, 0);
@@ -5078,7 +5113,7 @@
         ${endAvail !== null ? `<div class="note" style="margin:-4px 0 10px">Available points at the end of ${m === 'day' ? 'the day' : 'the period'}: <b>${endAvail.toLocaleString('en-IN')}</b></div>` : ''}
         ${Object.keys(earn).length ? `<div class="rg-sec"><div class="lbl">Earned</div>${rows(earn, true)}</div>` : ''}
         ${Object.keys(lose).length ? `<div class="rg-sec"><div class="lbl">Lost</div>${rows(lose, false)}</div>` : ''}
-        ${pendingItems.length ? `<div class="pt-pending"><div class="lbl">If today ended now</div>${itemRows(pendingItems)}<div class="note">Penalties are only applied when the day ends.</div></div>` : ''}
+        ${pendingItems.length ? `<div class="pt-pending"><div class="lbl">If ${nightOn() ? 'tonight' : 'today'} ended now</div>${itemRows(pendingItems)}<div class="note">Penalties are only applied when the ${nightOn() ? 'night ends (8 am)' : 'day ends'}.</div></div>` : ''}
         ${reds.length ? `<div class="rg-sec"><div class="lbl">Spent on rewards</div>${reds.map((x) => `<div class="pt-row pen"><span>${esc(x.name)} <span class="note">${fmtShort(x.date)}</span></span><b>−${x.cost}</b></div>`).join('')}</div>` : ''}
         ${borrowed || manual || auto ? `<div class="rg-sec"><div class="lbl">Loan</div>
           ${borrowed ? `<div class="pt-row loan"><span>Borrowed (fee ${fees} added to the debt)</span><b>+${borrowed}</b></div>` : ''}
@@ -5100,12 +5135,12 @@
     const v = ptv(), today = pts.today, now = Date.now(), td = pts.days[today];
     const goalSec = data.settings.dailyGoalMin * 60, st = nightOn() ? studyInWin(today) : pts.studyToday;
     const sess = live(data.sessions).filter((s) => s.date === today), tm = data.timer;
-    const wsess = nightOn() ? (() => { const [w0, w1] = shiftWin(nightEnd(today)); return live(data.sessions).filter((s) => s.start >= w0 && s.start < w1); })() : sess;
+    const wsess = nightOn() ? (() => { const [w0, w1] = ptWin(today); return live(data.sessions).filter((s) => s.start >= w0 && s.start < w1); })() : sess;
     const tmEl = tm ? Math.round(elapsedMs(tm) / 1000) : 0;
     const earnedLabels = new Set(((td && td.items) || []).map((i) => itemKey(i.label)));
     const goals = [];
     const push = (g) => goals.push(g);
-    const eod = new Date(); if (nightOn()) eod.setTime(shiftWin(nightEnd(today))[1]); else eod.setHours(24, 0, 0, 0);
+    const eod = new Date(); if (nightOn()) eod.setTime(ptWin(today)[1]); else eod.setHours(24, 0, 0, 0);
     const dayLeft = Math.max(0, Math.round((eod.getTime() - now) / 1000));
     const more = (need, have) => { const l = Math.max(0, need - have); return l ? `${short(l)} more to go${l > dayLeft ? ` · not reachable before ${nightOn() ? '8 am' : 'midnight'}` : ''}` : ''; };
     const earnedFor = (re) => ((td && td.items) || []).filter((i) => re.test(i.label)).reduce((n, i) => n + i.pts, 0);
@@ -5333,7 +5368,7 @@
         ${!td ? `<div class="note">Points start counting on <b>${fmtShort(pts.start)}</b>. You can change this in the settings below.</div>`
           : `${td.items.length ? itemRows(td.items) : '<div class="note">Nothing earned yet. Start a timer to get going.</div>'}${td.repaid ? `<div class="pt-row loan"><span>Auto-repaid to your loan</span><b>−${td.repaid}</b></div>` : ''}
              <div class="pt-row tot"><span>Earned today</span><b>${sgn(td.earned)}</b></div>
-             ${td.pendingItems && td.pendingItems.length ? `<div class="pt-pending"><div class="lbl">If the day ended now</div>${itemRows(td.pendingItems)}<div class="note">Penalties are only applied when the day ends. Reach your goal and complete your blocks to avoid them.</div></div>` : ''}`}
+             ${td.pendingItems && td.pendingItems.length ? `<div class="pt-pending"><div class="lbl">If ${nightOn() ? 'the night' : 'the day'} ended now</div>${itemRows(td.pendingItems)}<div class="note">Penalties are only applied when the ${nightOn() ? 'night ends (8 am)' : 'day ends'}. Reach your goal and complete your blocks to avoid them.</div></div>` : ''}`}
       </div>`;
 
     const chart = `
@@ -5559,13 +5594,13 @@
   // (back to the last gap longer than the 7 hour buy-back window), and only that day's rewards and log rows are kept.
   function roundsOfDay(d, list, tmLive) {
     if (d <= CARRY_AFTER) return roundsOf(list, tmLive);
-    const all = live(data.sessions), study = all.filter((s) => kindOf(s.type) === 'study' && s.seconds >= 60 && s.date <= d);
-    const mine = study.filter((s) => s.date === d).map((s) => s.start);
+    const all = live(data.sessions), study = all.filter((s) => kindOf(s.type) === 'study' && s.seconds >= 60 && ptKey(s) <= d);
+    const mine = study.filter((s) => ptKey(s) === d).map((s) => s.start);
     if (tmLive && kindOf(tmLive.type) === 'study') mine.push(tmLive.startWall);
     let cur = mine.length ? Math.min(...mine) : (d === todayStr() ? Date.now() : null);
     if (cur === null) return roundsOf(list, tmLive);
-    study.filter((s) => s.date < d && s.date >= CARRY_AFTER).map((s) => ({ st: s.start, en: s.start + (s.seconds + (s.pausedSec || 0)) * 1000 })).sort((a, b) => b.st - a.st).some((x) => { if ((cur - x.en) / 1000 > CHAIN_WIN + 3600) return true; if (x.st < cur) cur = x.st; return false; });
-    const stream = all.filter((s) => s.date <= d && s.start >= cur - 3600000 && s.date >= CARRY_AFTER);
+    study.filter((s) => ptKey(s) < d && ptKey(s) >= CARRY_AFTER).map((s) => ({ st: s.start, en: s.start + (s.seconds + (s.pausedSec || 0)) * 1000 })).sort((a, b) => b.st - a.st).some((x) => { if ((cur - x.en) / 1000 > CHAIN_WIN + 3600) return true; if (x.st < cur) cur = x.st; return false; });
+    const stream = all.filter((s) => ptKey(s) <= d && s.start >= cur - 3600000 && ptKey(s) >= CARRY_AFTER);
     return roundsOfBank(stream, tmLive, { day: d });
   }
   function roundsOfBank(sessList, tmLive, opts) {
@@ -5660,7 +5695,7 @@
       }
     });
     let late = null, bankLeft = bank, emSec = 0, safeAt = null, cvL = null;
-    if (last !== null && !(tmLive && kindOf(tmLive.type) === 'study') && !(day && day !== todayStr())) {
+    if (last !== null && !(tmLive && kindOf(tmLive.type) === 'study') && !(day && day !== ptTodayKey())) {
       const away = (Date.now() - last) / 1000, allowNow = allowSec(bank);
       const rtIn = rts.filter((r) => r.t0 >= last - 120000), awayX = rtIn.length ? Math.max(0, away - rtFree(rtIn)) : away; // time away without the meal or shower
       const rtNow = rtIn.some((r) => !r.w) && away <= ROUND_EM_MAX, cbNow = k >= 2 && away <= CHAIN_WIN && cbAt(last), emRun = emNowTest(ems, last);
@@ -5694,7 +5729,7 @@
   }
   const SUBJ_GRACE = 180, subjNeed = (v) => v.subjMin >= 10 ? v.subjMin * 60 - SUBJ_GRACE : v.subjMin * 60; // a subject within 3 minutes of its target still counts
   const emSecOf = (r) => r.emSec || emMax(Math.max(0, r.emN - 1)); // how long after your last study an emergency break (or two in a row) keeps the chain
-  const roundNow = () => { const t = todayStr(); return roundsOfDay(t, live(data.sessions).filter((s) => s.date === t), data.timer); };
+  const roundNow = () => { const t = ptTodayKey(); return roundsOfDay(t, live(data.sessions).filter((s) => ptKey(s) === t), data.timer); };
   const hhmm = (ms) => new Date(ms).toTimeString().slice(0, 5);
   const rndText = () => {
     const r = roundNow(), t = data.timer;
