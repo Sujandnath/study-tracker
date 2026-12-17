@@ -946,7 +946,7 @@
       const bar = $('#tbar');
       if (bar) bar.style.width = (t.mode === 'countdown' ? Math.min(100, el / t.targetSec * 100) : t.planSec > 0 ? Math.min(100, el / t.planSec * 100) : 0) + '%';
     }
-    { const rb = $('#rnd'); if (rb) rb.textContent = rndText(); const cl = $('#ch-live'); if (cl) cl.innerHTML = chainLiveHtml(); }
+    { const rb = $('#rnd'); if (rb) rb.textContent = rndText(); const cl = $('#ch-live'); if (cl) cl.innerHTML = chainLiveHtml(); chainLogRefresh(); }
     roundWatch(t, el);
     setFav(!t.startedAt);
     document.title = paused ? `🔴 ${pmm(ps)} PAUSED · ${t.topic || defaultLabel(t.type)}` : `${hms(shown)} · ${t.topic || defaultLabel(t.type)}`;
@@ -2692,8 +2692,10 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 167, APP_DATE = '17 Dec 2026';
+  const APP_VERSION = 169, APP_DATE = '18 Dec 2026';
   const CHANGELOG = [
+    [169, '18 Dec', 'Fix: Held out till 8 am is only paid when you did NOT sleep between 12 am and 8 am (30+ min of any sleep in that window, even one that started the evening before) and your sleep starts after 8 am. Before, in night mode a sleep at 2 to 5 am belonged to the previous day and the later sleep was still paid.'],
+    [168, '18 Dec', 'Fix: the "Today\'s rounds" list on the Focus chain card now updates by itself. Before, the live part showed Round 5 while the list underneath still stopped at Round 3 until you tapped something.'],
     [167, '17 Dec', 'Night mode: a day is now named by the date it STARTS. The 17th runs from 8 am on 17 Dec to 8 am on 18 Dec, everywhere (points, penalties, daily goal, goals card, Progress). Your switch-over was moved so the 16th became the long first day (00:00 on 16 Dec to 8 am on 17 Dec, so this morning\'s study counts for the 16th) and the 17th starts at exactly 8 am. Turning night mode off stretches the current day to midnight.'],
     [166, '17 Dec', 'Fix: in night mode a redemption (and a loan or repayment) made on the switch-over day did not take its points off your balance. They are now filed under the night they happened in, so the balance drops as it should, and Goal pass / Rest day also match the night.'],
     [165, '17 Dec', 'Night mode now also drives your points and penalties. A night (8 am to 8 am) is the "day": the daily goal, every-subject goals, workout, meditation, rounds and the penalties (missed goal, skipped subjects, no workout) are worked out on the night and applied when it ends at 8 am. Everything before the switch-over stays exactly as it was, so your balance does not move. The first night is long (it starts at midnight of the day you switch) so nothing is counted twice or lost; turning night mode off stretches the last night the same way.'],
@@ -4268,8 +4270,15 @@
   const todOf = (ms) => { const t = new Date(ms); return t.getHours() * 60 + t.getMinutes(); };
   const heldOut = (list, v) => {
     const sl = list.filter((s) => skind(s) === 'sleep');
-    if (!sl.some((s) => s.seconds >= v.heldMinH * 3600 && todOf(s.start) >= v.heldFrom && todOf(s.start) < v.heldTo)) return false;
-    return !sl.some((s) => s.seconds >= 1800 && (todOf(s.start) >= 1080 || todOf(s.start) < v.heldFrom));
+    const cands = sl.filter((s) => s.seconds >= v.heldMinH * 3600 && todOf(s.start) >= v.heldFrom && todOf(s.start) < v.heldTo);
+    if (!cands.length) return false;
+    const all = live(data.sessions).filter((s) => skind(s) === 'sleep');
+    return cands.some((c) => { // v169: any sleep of 30+ min inside 12 am to 8 am (looked up on the clock, whichever day it was filed under) cancels it
+      const d0 = new Date(c.start); d0.setHours(0, 0, 0, 0); const a = d0.getTime(), b = a + v.heldFrom * 60000;
+      const early = all.some((s) => s.id !== c.id && Math.min(s.start + s.seconds * 1000, b) - Math.max(s.start, a) >= 1800000);
+      const evening = sl.some((s) => s.id !== c.id && s.seconds >= 1800 && todOf(s.start) >= 1080);
+      return !early && !evening;
+    });
   };
   const bedEarly = (s, v) => { if (skind(s) !== 'sleep' || s.seconds < v.bedMinH * 3600) return false; const t = new Date(s.start), tod = t.getHours() * 60 + t.getMinutes(); return tod >= 1080 || tod < v.bedBy; };
   const PAUSE_FEE_FROM = Date.UTC(2026, 10, 26, 23, 0); // 04:30 IST on 27 Nov 2026: pauses before the fee existed stay free
@@ -5207,7 +5216,7 @@
      ['journal', 'Journal entry', v.journal, !!(((data.journal[today] && data.journal[today].text) || '').trim()), 'Write a line in your journal'],
      ['sleep', 'Sleep logged', v.sleep, sess.some((s) => skind(s) === 'sleep'), 'Log last night’s sleep'],
      ['bedtime', `Bed before ${clock12(v.bedBy)}`, v.bedBonus, sess.some((s) => bedEarly(s, v)), `Log sleep that starts before ${clock12(v.bedBy)} (at least ${v.bedMinH}h)`],
-     ['held', `Held out till ${clock12(v.heldFrom)}`, v.heldBonus, heldOut(sess, v), `Sleep only after ${clock12(v.heldFrom)} (not before), at least ${v.heldMinH}h`]].forEach(([id, name, p, ok, note]) => { if (p > 0) push({ id, name, pts: p, state: ok ? 'done' : 'open', note, dn: ok ? 'Done for today' : '' }); });
+     ['held', `Held out till ${clock12(v.heldFrom)}`, v.heldBonus, heldOut(wsess, v), `Sleep only after ${clock12(v.heldFrom)} (not before), at least ${v.heldMinH}h`]].forEach(([id, name, p, ok, note]) => { if (p > 0) push({ id, name, pts: p, state: ok ? 'done' : 'open', note, dn: ok ? 'Done for today' : '' }); });
     // 8. streak milestone
     { const cur = streak(), next = [3, 7, 30].find((m) => m > cur);
       if (next && v['streak' + next] > 0) push({ id: 'streak', name: `${next}-day streak`, pts: v['streak' + next], state: 'open', pct: cur / next * 100, note: `${cur} of ${next} days${cur + 1 === next ? ' · study today to get it' : ` · ${next - cur} more day${next - cur === 1 ? '' : 's'}`}`, dots: next <= 10 ? { on: cur, total: next } : null }); }
@@ -5805,8 +5814,15 @@
     const { k, mins } = nextLootInfo(r), tx = mins >= 60 ? `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, '0')}m` : `${mins} min`;
     return `<div class="note ch-loot">🎁 Next loot: Round ${k} · ${tx} of study to go · then every 2 rounds</div>`;
   }
-  function chainCardHtml(pts) {
-    const r = roundNow(), t = data.timer, td = todayStr(), open = chainOpen(), st = chainStats();
+  let chainLogAt = 0;
+  function chainLogRefresh() { // the clock keeps the list of rounds in step with the live round
+    const lg = document.querySelector('.chb-log'); if (!lg || Date.now() - chainLogAt < 4000) return; chainLogAt = Date.now();
+    const r = roundNow(), key = r.log.map((e) => e.t + e.k + (e.en || e.last || '')).join('|');
+    if (lg.dataset.key === key) return; lg.dataset.key = key; lg.dataset.n = String(r.log.length);
+    lg.hidden = !r.log.length; lg.querySelector('summary').textContent = `Today's rounds (${r.log.filter((e) => e.t === 'round').length})`; lg.querySelector('.ch-tl').innerHTML = chainRowsHtml(r);
+  }
+  function chainRowsHtml(r) { // v168: the list under the chain card (also refreshed by the clock)
+    const td = todayStr();
     const how = { late: 'chain ended', break: 'break', emergency: 'emergency break', skip: 'break skipped', routine: 'shower / meal', restored: 'chain restored', last: 'last round', done: 'hour done' };
     const kSeen = {}, prizes = live(data.redemptions).filter((x) => x.chainPrize);
     const lootOf = (e) => { // v146: the chain loot dropped at this round
@@ -5819,6 +5835,11 @@
     const rows = r.log.map((e) => e.t === 'round'
       ? `<div class="d">Round ${e.k} · ${short(e.min)}${e.pts ? ` · +${e.pts}` : ''}${lootOf(e)}<small>${hhmm(e.st)}–${hhmm(e.en)} · ${how[e.how] || 'break'}</small></div>`
       : `<div class="x">Chain ended · ${e.why === 'mid' ? `away ${e.gapMin} min in the middle of Round ${e.k}` : `back ${e.gapMin} min late (limit ${e.lim || 15})`}<small>${hhmm(e.last)} · Round ${e.k} lost${e.restorable ? ' · you can restore it' : ''}</small></div>`).join('');
+    return rows;
+  }
+  function chainCardHtml(pts) {
+    const r = roundNow(), t = data.timer, open = chainOpen(), st = chainStats();
+    const rows = chainRowsHtml(r);
     let sub;
     if (r.emActive) sub = r.lastEn ? `Emergency break · back by ${hhmm(r.lastEn + emSecOf(r) * 1000)}` : 'Emergency break';
     else if (t && t.roundBreak) sub = r.lastEn ? `On break · back by ${hhmm(r.safeAt || (r.lastEn + retWin(t, r) * 1000))}` : 'On break';
@@ -5856,7 +5877,7 @@
       ${(t && (t.roundBreak || t.emergency)) || (!t && r.k >= 2 && r.lastEn && Date.now() < r.lastEn + r.allow * 1000) ? '' : `<div class="note chb-sub">${sub}</div>`}
       ${nextLootHtml(r)}
       ${box}${btns.length ? `<div class="ch-acts">${btns.join('')}</div>` : ''}
-      ${rowsOk ? `<details class="chb-log"><summary>Today's rounds (${r.log.filter((e) => e.t === 'round').length})</summary><div class="ch-tl">${rows}</div></details>` : ''}`
+      <details class="chb-log" data-n="${r.log.length}" ${rowsOk ? '' : 'hidden'}><summary>Today's rounds (${r.log.filter((e) => e.t === 'round').length})</summary><div class="ch-tl">${rows}</div></details>`
       : `<div class="note ch-sum" style="margin-top:6px"><b>Round ${r.k} · ${Math.floor(r.acc / 60)}/60 min</b> · bank ${Math.floor(r.bankLeft / 60)}m · ${ROUND_EM_N - r.emN} emergency left<br>${sub}</div>`}
     </div>`;
     return `<div class="ch-card">
