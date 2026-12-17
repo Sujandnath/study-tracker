@@ -1121,9 +1121,9 @@
   // =====================================================================
   //  v4: undo, focus rating, rest days, check-in, quick add, install help
   // =====================================================================
-  const boughtRest = (d) => ((data && data.redemptions) || []).some((r) => !r.deleted && r.special === 'rest' && r.date === d);
+  const boughtRest = (d) => ((data && data.redemptions) || []).some((r) => !r.deleted && r.special === 'rest' && ptRecKey(r) === d);
   const isRest = (d) => !!(data.rest && data.rest[d] && data.rest[d].on) || boughtRest(d);
-  const boughtPass = (d) => ((data && data.redemptions) || []).some((r) => !r.deleted && r.special === 'pass' && r.date === d);
+  const boughtPass = (d) => ((data && data.redemptions) || []).some((r) => !r.deleted && r.special === 'pass' && ptRecKey(r) === d);
   const goalWaived = (d) => isRest(d) || boughtPass(d);
   const redLive = () => ((data && data.redemptions) || []).filter((r) => !r.deleted);
   const shielded = (d) => redLive().some((r) => r.special === 'shield' && (r.for || r.date) === d);
@@ -1397,11 +1397,10 @@
   const shiftLabel = (d) => { const [w0, w1] = shiftWin(d), f = (t) => new Date(t).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }) + ' ' + SHIFT_H + ':00 am'; return f(w0) + ' → ' + f(w1); };
   // v163: Day / Night mode (settings.nightMode). Night = 8 am to 8 am, keyed by the date the night ends on.
   const nightOn = () => data.settings.nightMode === true;
-  const nightEnd = (d) => (d === todayStr() && new Date().getHours() >= SHIFT_H ? addDays(d, 1) : d);
   const sessT = (s) => (kindOf(s.type) === 'sleep' ? s.start + s.seconds * 1000 : s.start);
-  const nightKeyOf = (t) => { const x = new Date(t); return x.getHours() >= SHIFT_H ? addDays(ymd(x), 1) : ymd(x); };
+  const nightKeyOf = (t) => { const x = new Date(t); return x.getHours() >= SHIFT_H ? ymd(x) : addDays(ymd(x), -1); }; // named by the date the day STARTS (8 am)
   const sdate = (s) => (nightOn() ? nightKeyOf(sessT(s)) : s.date);
-  const progToday = () => (nightOn() ? nightEnd(todayStr()) : todayStr());
+  const progToday = () => (nightOn() ? nightKeyOf(Date.now()) : todayStr());
   function studyInWin(d) {
     const [w0, w1] = ptWin(d); let n = live(data.sessions).filter((s) => skind(s) === 'study' && s.start >= w0 && s.start < w1).reduce((a, s) => a + s.seconds, 0);
     const tm = data.timer; if (tm && skind(tm) === 'study' && tm.startWall >= w0 && tm.startWall < w1) n += Math.round(elapsedMs(tm) / 1000);
@@ -1428,22 +1427,32 @@
     if (r.endMs == null) { const k = nightKeyOf(now); return k < r.from ? r.from : k; }
     return now < r.endMs ? r.to : todayStr();
   }
-  const ptSkipDay = (d) => (data.settings.nightRuns || []).some((r) => ymd(new Date(r.start)) === d); // the switch day is covered by the long first night
-  const ptInRun = (d) => ptKeyT(midOf(d) + 4 * 3600000, null) !== null;
-  const ptDayEnd = (d) => midOf(d) + (ptInRun(d) ? SHIFT_H * 3600000 : 86400000) - 1;
+  function ptRecKey(x) { // the night a redemption / loan / repayment belongs to (its creation time says which); falls back to its date
+    const rs = data.settings.nightRuns; if (!rs || !rs.length) return x.date;
+    const t = x.updatedAt || 0;
+    if (t && ymd(new Date(t)) === x.date) { const k = ptKeyT(t, null); if (k) return k; }
+    return x.date;
+  }
+  const ptSkipDay = (d) => (data.settings.nightRuns || []).some((r) => r.endMs != null && d > r.to && midOf(d) < r.endMs); // the stretched last day already covers it
+  const ptInRun = (d) => ptKeyT(midOf(d) + 12 * 3600000, null) !== null;
+  const ptDayEnd = (d) => { if (!ptInRun(d)) return midOf(d) + 86400000 - 1; const r = (data.settings.nightRuns || []).find((q) => q.to === d && q.endMs != null); return r ? r.endMs - 1 : midOf(addDays(d, 1)) + SHIFT_H * 3600000 - 1; };
   function ptWin(key) { // the window of a night key, with the long first night and the stretched last night
-    let w0 = midOf(addDays(key, -1)) + SHIFT_H * 3600000, w1 = midOf(key) + SHIFT_H * 3600000;
+    let w0 = midOf(key) + SHIFT_H * 3600000, w1 = midOf(addDays(key, 1)) + SHIFT_H * 3600000;
     (data.settings.nightRuns || []).forEach((r) => { if (r.from === key) w0 = Math.min(w0, r.start); if (r.to === key && r.endMs != null) w1 = r.endMs; });
     return [w0, w1];
   }
-  function nightRunSync() { // keep the runs in step with the Day / Night switch (also upgrades v163 / v164 data that has the switch on)
-    const rs = data.settings.nightRuns = data.settings.nightRuns || [], r = rs[rs.length - 1], open = !!(r && r.endMs == null);
-    if (nightOn() && !open) { const D = todayStr(); rs.push({ from: addDays(D, 1), start: midOf(D) }); touch(data.settings); setTimeout(() => persist(true), 0); }
+  function nightRunSync() { // keep the runs in step with the Day / Night switch (also upgrades v163 to v166 data)
+    const rs = data.settings.nightRuns = data.settings.nightRuns || []; let ch = false;
+    rs.forEach((r) => { if (!r.v) { const D = ymd(new Date(r.start)); r.from = addDays(D, -1); r.start = midOf(r.from); if (r.to) { r.to = addDays(r.to, -1); } r.v = 2; ch = true; } }); // v167: days are named by the date they start
+    const r = rs[rs.length - 1], open = !!(r && r.endMs == null);
+    if (nightOn() && !open) { const k = nightKeyOf(Date.now()); rs.push({ from: k, start: midOf(k), v: 2 }); ch = true; }
     else if (!nightOn() && open) {
-      if (nightKeyOf(Date.now()) <= r.from) rs.pop(); // switched off before the first night finished: nothing was counted yet
-      else { let k = nightKeyOf(Date.now()); if (k < r.from) k = r.from; r.to = k; r.endMs = midOf(addDays(k, 1)); }
-      touch(data.settings); setTimeout(() => persist(true), 0);
+      const k = nightKeyOf(Date.now());
+      if (k <= r.from) rs.pop(); // switched off before the first day finished: nothing was counted yet
+      else { r.to = k; r.endMs = midOf(addDays(k, 2)); } // the current day is stretched to midnight
+      ch = true;
     }
+    if (ch) { touch(data.settings); setTimeout(() => persist(true), 0); }
   }
   function sumRange(d, period) {
     if (period === 'shift') return [addDays(d, -1), d];
@@ -2505,7 +2514,7 @@
     const perDay = {};
     all.forEach((s) => { (perDay[sdate(s)] = perDay[sdate(s)] || { study: 0, break: 0, neutral: 0, sleep: 0 })[skind(s)] += s.seconds; });
     let gapSum = 0;
-    Object.keys(perDay).forEach((d) => { const g = nightOn() ? (() => { const [w0, w1] = shiftWin(d); return shiftGaps(all.filter((s) => sdate(s) === d), w0, w1).gapBreak; })() : dayStats(d).gapBreak; perDay[d].break += g; gapSum += g; });
+    Object.keys(perDay).forEach((d) => { const g = nightOn() ? (() => { const [w0, w1] = ptWin(d); return shiftGaps(all.filter((s) => sdate(s) === d), w0, w1).gapBreak; })() : dayStats(d).gapBreak; perDay[d].break += g; gapSum += g; });
     tot.break += gapSum; // time between entries counts as break
     const sleepNights = Object.values(perDay).filter((x) => x.sleep > 0).length;
     const rated = all.filter((s) => s.focus && isWork(s)), avgFocus = rated.length ? rated.reduce((n, s) => n + s.focus, 0) / rated.length : 0;
@@ -2683,8 +2692,10 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 165, APP_DATE = '17 Dec 2026';
+  const APP_VERSION = 167, APP_DATE = '17 Dec 2026';
   const CHANGELOG = [
+    [167, '17 Dec', 'Night mode: a day is now named by the date it STARTS. The 17th runs from 8 am on 17 Dec to 8 am on 18 Dec, everywhere (points, penalties, daily goal, goals card, Progress). Your switch-over was moved so the 16th became the long first day (00:00 on 16 Dec to 8 am on 17 Dec, so this morning\'s study counts for the 16th) and the 17th starts at exactly 8 am. Turning night mode off stretches the current day to midnight.'],
+    [166, '17 Dec', 'Fix: in night mode a redemption (and a loan or repayment) made on the switch-over day did not take its points off your balance. They are now filed under the night they happened in, so the balance drops as it should, and Goal pass / Rest day also match the night.'],
     [165, '17 Dec', 'Night mode now also drives your points and penalties. A night (8 am to 8 am) is the "day": the daily goal, every-subject goals, workout, meditation, rounds and the penalties (missed goal, skipped subjects, no workout) are worked out on the night and applied when it ends at 8 am. Everything before the switch-over stays exactly as it was, so your balance does not move. The first night is long (it starts at midnight of the day you switch) so nothing is counted twice or lost; turning night mode off stretches the last night the same way.'],
     [164, '17 Dec', 'Meditation is now a free break, like a meal or a shower: up to 30 minutes (35 with grace) between rounds without using your break bank or an emergency break. Take it in one go or in several separate meditations, from the break picker or by logging / starting Meditation from the activity list. The break picker now lets a meditation run up to 30 minutes.'],
     [163, '17 Dec', 'Day / Night mode. A switch at the top of Settings (before the daily goal) with the same switch on the Progress tab. Night mode counts 8 am to 8 am, like the Summary\'s Night view: the Summary opens on Night, the goals on the Rewards page (daily study goal, every subject today, stretch goal) count the night, and Progress groups your study into nights. Points, loot and streaks still use the calendar day.'],
@@ -4676,12 +4687,12 @@
     const tmap = new Map(live(data.topics).map((t) => [t.name.toLowerCase(), t]));
     const subs = live(data.subjects).filter((s) => !s.noWeekly && live(data.topics).some((t) => t.subjectId === s.id));
     const reds = live(data.redemptions);
-    const loanBy = {}; live(data.loans).forEach((l) => { (loanBy[l.date] = loanBy[l.date] || []).push(l); });
-    const repBy = {}; live(data.repayments).forEach((r) => { (repBy[r.date] = repBy[r.date] || []).push(r); });
+    const loanBy = {}; live(data.loans).forEach((l) => { const k = ptRecKey(l); (loanBy[k] = loanBy[k] || []).push(l); });
+    const repBy = {}; live(data.repayments).forEach((r) => { const k = ptRecKey(r); (repBy[k] = repBy[k] || []).push(r); });
     const autoLog = [...(cfg.autoLog || [])].sort((x, y) => (x.d < y.d ? -1 : 1));
     const autoOn = (d) => { let on = true; autoLog.forEach((e) => { if (e.d <= d) on = e.on; }); return on; };
     const share = Math.min(100, Math.max(0, v.loanShare)) / 100;
-    const redBy = {}; reds.forEach((r) => { (redBy[r.date] = redBy[r.date] || []).push(r); });
+    const redBy = {}; reds.forEach((r) => { const k = ptRecKey(r); (redBy[k] = redBy[k] || []).push(r); });
     let first = start;
     studyDays.forEach((d) => { if (d < first) first = d; });
     const bc = bossCtx();
@@ -4703,7 +4714,7 @@
     const days = {};
     let L = 0, A = 0, streakLen = 0, spent = 0, pending = 0, debt = 0, borrowed = 0, repaidAll = 0;
     for (let d = first, guard = 0; d <= today && guard < 4000; d = addDays(d, 1), guard++) {
-      if (ptSkipDay(d)) continue; // covered by the long first night
+      if (ptSkipDay(d)) continue;
       const isToday = d === today, finished = !isToday;
       ptvClock = isToday ? 0 : ptDayEnd(d); v = ptv(); // a finished day keeps the point values it had
       const goal = goalSecOn(d), boost = goalBoostOn(d);
@@ -4896,7 +4907,7 @@
   // ---- rewards
   const LIMITS = { none: 'No limit', twice: 'Twice a day', day: 'Once a day', week: 'Once a week', month: 'Once a month' };
   const redsOf = (r) => live(data.redemptions).filter((x) => x.rewardId === r.id && !x.free);
-  const restBought = (d) => redLive().find((x) => x.special === 'rest' && x.date === d);
+  const restBought = (d) => redLive().find((x) => x.special === 'rest' && ptRecKey(x) === d);
   // a rest day won from boss loot cost nothing, so its "free under" limit is the shop price of the Rest day reward
   const restLimit = (rd) => rd && rd.cost > 0 ? rd.cost : ((live(data.rewards).find((r) => r.special === 'rest') || {}).cost || 1000);
   // v132: YouTube unlock rewards. Their price IS the Points setting, so editing either one changes the other.
@@ -4927,7 +4938,7 @@
   function rewardState(r, pts) {
     const price = rewardPrice(r), today = todayStr(), mine = redsOf(r), goal = data.settings.dailyGoalMin * 60;
     const lim = r.limit || 'none';
-    if (r.special === 'rest' && isRest(today)) return { price, ok: false, why: 'Today is already a rest day' };
+    if (r.special === 'rest' && isRest(ptTodayKey())) return { price, ok: false, why: 'Today is already a rest day' };
     { // a bought rest day makes every normal reward cheaper than it free (once each per day)
       const rd = restBought(today);
       if (rd && !r.special && price < restLimit(rd)) {
@@ -4951,8 +4962,8 @@
     }
     if (r.special === 'disc' && discToken(today)) return { price, ok: false, why: 'A goal discount is already ready for today' };
     if (r.special === 'waiver' && waiverToken()) return { price, ok: false, why: 'You already have a loan fee waiver ready' };
-    if (r.special === 'pass' && boughtPass(today)) return { price, ok: false, why: 'Goal pass already used today' };
-    if (r.special === 'pass' && isRest(today)) return { price, ok: false, why: 'Today is already a rest day' };
+    if (r.special === 'pass' && boughtPass(ptTodayKey())) return { price, ok: false, why: 'Goal pass already used today' };
+    if (r.special === 'pass' && isRest(ptTodayKey())) return { price, ok: false, why: 'Today is already a rest day' };
     if (r.needsGoal && goal > 0 && pts.studyToday < goal && !goalWaived(today)) return { price, ok: false, why: `Reach today's goal first (${short(Math.max(0, goal - pts.studyToday))} to go)` };
     if (pts.debt > 0 && !r.allowDebt && (!r.special || YT_KINDS[r.special])) return { price, ok: false, why: `Repay your loan first (you owe ${pts.debt}). Only small rewards are open while in debt` };
     if (pts.A < price) return { price, ok: false, why: `${price - pts.A} more points needed` };
