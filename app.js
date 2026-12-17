@@ -285,7 +285,9 @@
     { // v141: the YouTube and Claude blocker states are merged on their own, so another device saving some other setting can no longer switch them off
       const pick = (k) => { const a = out.settings[k], b = inc.settings[k]; return ((b && b.at) || 0) > ((a && a.at) || 0) ? b : (a || b); };
       const yt = pick('yt'), cl = pick('cl'), ott = pick('ott'), fy = out.settings.ytRewards || inc.settings.ytRewards, fc = out.settings.clRewards || inc.settings.clRewards;
+      const nA = out.settings.nightAt || 0, nB = inc.settings.nightAt || 0, keepN = (nA || nB) ? (nB > nA ? inc.settings : out.settings) : null, nKeep = keepN ? { nightMode: keepN.nightMode, nightRuns: keepN.nightRuns, nightAt: keepN.nightAt } : null;
       if ((inc.settings.updatedAt || 0) > (out.settings.updatedAt || 0)) out.settings = inc.settings;
+      if (nKeep) Object.assign(out.settings, nKeep);
       if (yt) out.settings.yt = yt; if (cl) out.settings.cl = cl; if (ott) out.settings.ott = ott;
       if (fy) out.settings.ytRewards = fy; if (fc) out.settings.clRewards = fc;
     }
@@ -600,7 +602,7 @@
     render();
     if (lateRs && lateRs.late && kindOf(spec.type) === 'study') setTimeout(() => lateAsk(lateRs.late), 400);
   }
-  const PAUSE_REASONS = [['water', '💧', 'Water'], ['phone', '📱', 'Phone'], ['washroom', '🚻', 'Washroom'], ['distracted', '🌀', 'Distracted'], ['other', '✨', 'Other']];
+  const PAUSE_REASONS = [['work', '💼', 'Work (free)'], ['water', '💧', 'Water'], ['phone', '📱', 'Phone'], ['washroom', '🚻', 'Washroom'], ['distracted', '🌀', 'Distracted'], ['other', '✨', 'Other']];
   const pmm = (s) => { s = Math.max(0, Math.floor(s)); return s >= 3600 ? hms(s) : String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
   const pauseBudgetMin = () => (data.settings.pauseBudget === undefined ? 10 : data.settings.pauseBudget);
   const longPauseMin = () => (data.settings.longPause === undefined ? 15 : data.settings.longPause);
@@ -1407,7 +1409,7 @@
     return n;
   }
   function setNightMode(on) {
-    data.settings.nightMode = !!on; touch(data.settings);
+    data.settings.nightMode = !!on; data.settings.nightAt = Date.now(); touch(data.settings);
     ui.sum = ui.sum || { tab: 'type', period: 'day' }; ui.sum.period = on ? 'shift' : 'day';
     persist(true); render();
   }
@@ -1452,7 +1454,7 @@
       else { r.to = k; r.endMs = midOf(addDays(k, 2)); } // the current day is stretched to midnight
       ch = true;
     }
-    if (ch) { touch(data.settings); setTimeout(() => persist(true), 0); }
+    if (ch) { data.settings.nightAt = Date.now(); touch(data.settings); setTimeout(() => persist(true), 0); }
   }
   function sumRange(d, period) {
     if (period === 'shift') return [addDays(d, -1), d];
@@ -1962,7 +1964,7 @@
             <button class="btn big danger" data-action="discard">Discard</button>
           </div>
           ${t.justTen && !t.tenDone ? '<div class="note ten-note">Just 10 minutes. Stop any time, nothing is lost.</div>' : ''}
-          ${isStudyTimer(t) && t.startedAt && ptv().pauseFee > 0 ? `<div class="note pause-cost">${roundNow().k === 1 ? 'Pausing is free in Round 1' : `Pausing costs ${ptv().pauseFee} points per minute`}</div>` : ''}
+          ${isStudyTimer(t) && t.startedAt && ptv().pauseFee > 0 ? `<div class="note pause-cost">${roundNow().k === 1 ? 'Pausing is free in Round 1' : `Pausing costs ${ptv().pauseFee} points per minute (free if you mark it Work)`}</div>` : ''}
           <input type="text" data-bind="run-comment" placeholder="Add a comment (optional)" value="${esc(t.comment)}">
           <div class="timer-extra">
             <button class="linkbtn" data-action="switch-topic">⇄ Switch topic</button>
@@ -2692,8 +2694,11 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 169, APP_DATE = '18 Dec 2026';
+  const APP_VERSION = 172, APP_DATE = '18 Dec 2026';
   const CHANGELOG = [
+    [172, '18 Dec', 'A pause you mark as Work no longer cancels the clean-round bonus (pauses of a minute or more; shorter ones never counted). Other pauses still do. A pause that is still running counts until you resume and pick Work.'],
+    [171, '18 Dec', 'Sync safety: the Day / Night switch and its night record now travel on their own timestamp, so changing another setting on a second device can no longer switch night mode off by accident (that would have recalculated your points).'],
+    [170, '18 Dec', 'Pausing for work is free. There is a new Work reason when you say what pulled you away after a pause; a pause marked Work costs no points (the fee already counted while it ran is given back as soon as you pick Work).'],
     [169, '18 Dec', 'Fix: Held out till 8 am is only paid when you did NOT sleep between 12 am and 8 am (30+ min of any sleep in that window, even one that started the evening before) and your sleep starts after 8 am. Before, in night mode a sleep at 2 to 5 am belonged to the previous day and the later sleep was still paid.'],
     [168, '18 Dec', 'Fix: the "Today\'s rounds" list on the Focus chain card now updates by itself. Before, the live part showed Round 5 while the list underneath still stopped at Round 3 until you tapped something.'],
     [167, '17 Dec', 'Night mode: a day is now named by the date it STARTS. The 17th runs from 8 am on 17 Dec to 8 am on 18 Dec, everywhere (points, penalties, daily goal, goals card, Progress). Your switch-over was moved so the 16th became the long first day (00:00 on 16 Dec to 8 am on 17 Dec, so this morning\'s study counts for the 16th) and the 17th starts at exactly 8 am. Turning night mode off stretches the current day to midnight.'],
@@ -2891,7 +2896,7 @@
       ${sec('Pauses', [
         `Your pause budget is <b>${st.pauseBudget || 0} minutes per hour</b> of session (0 means off), and you get a reminder when a single pause lasts <b>${st.longPause || 0} minutes</b>.`,
         ...(v.ytPrice >= 0 ? [`<b>YouTube blocker:</b> with the switch on and the extension installed, YouTube is blocked at any time. Pay <b>${v.ytPrice} points</b> to unlock it for <b>${v.ytMin} minutes</b>; it then blocks itself again. It is always open while a study timer runs, and for 24 hours after you use a Rest day. The <b>Claude blocker</b> works the same way (${v.clPrice} points for ${v.clMin} minutes), but stays blocked while you study unless you set that in Points settings. The <b>OTT blocker</b> (Netflix, Prime Video, Hotstar and the other streaming sites in its list) is always blocked while its switch is on: ${v.ottPrice} points opens it for ${v.ottMin} minutes, and a reward with an "Unlocks OTT sites" time (from the Shop or from loot) opens it for that many hours.`] : []),
-        ...(v.pauseFee > 0 ? [`<b>Pause fee:</b> pausing a study timer costs <b>${v.pauseFee} points for every full minute</b> you stay paused. Under a minute is free, and so is any pause you start during <b>Round 1</b> of a chain (no round reward yet, and no break to take). The fee comes out of what you have earned that day and never takes the day below 0, not on a rest day. Emergency breaks and normal breaks are free, and discarding a timer does not charge a fee.`] : [])])}
+        ...(v.pauseFee > 0 ? [`<b>Pause fee:</b> pausing a study timer costs <b>${v.pauseFee} points for every full minute</b> you stay paused. Under a minute is free, so is a pause you mark as <b>Work</b> afterwards, and so is any pause you start during <b>Round 1</b> of a chain (no round reward yet, and no break to take). The fee comes out of what you have earned that day and never takes the day below 0, not on a rest day. Emergency breaks and normal breaks are free, and discarding a timer does not charge a fee.`] : [])])}
       ${sec('Rewards and prices', [
         `Points buy rewards. You can borrow up to <b>${v.loanMax.toLocaleString('en-IN')}</b> points: a <b>${v.loanFee}%</b> fee is added once and the debt never grows after that.`,
         `<b>Levels</b> come from your lifetime points and never go down: ${LEVELS.map(([n, p]) => `${n} (${p.toLocaleString('en-IN')})`).join(', ')}.`,
@@ -4705,7 +4710,7 @@
     let first = start;
     studyDays.forEach((d) => { if (d < first) first = d; });
     const bc = bossCtx();
-    const pauseMin = {}; live(data.pauses).forEach((p) => { if (p.start >= PAUSE_FEE_FROM) if (!p.free) { const pk = ptKeyT(p.start, p.date); pauseMin[pk] = (pauseMin[pk] || 0) + Math.floor(p.seconds / 60); } });
+    const pauseMin = {}; live(data.pauses).forEach((p) => { if (p.start >= PAUSE_FEE_FROM) if (!p.free && p.reason !== 'work') { const pk = ptKeyT(p.start, p.date); pauseMin[pk] = (pauseMin[pk] || 0) + Math.floor(p.seconds / 60); } });
     const studyBy = {}, wakeBy = {}, topicDates = new Map(), mocks = [];
     const mockScore = (t) => { const m = /(\d+(?:\.\d+)?)\s*(?:%|\/\s*(\d+(?:\.\d+)?))/.exec(t || ''); if (!m) return null; const x = parseFloat(m[1]); return m[2] ? x / parseFloat(m[2]) * 100 : x; };
     const isMock = (s) => skind(s) === 'study' && /\b(mock|test)\b/i.test(s.topic || '');
@@ -5625,8 +5630,10 @@
   }
   function roundsOfBank(sessList, tmLive, opts) {
     const day = opts && opts.day; // v106: a carried chain is worked out over several days, but only this day's rewards and log rows are kept
-    const it = sessList.filter((s) => kindOf(s.type) === 'study' && s.seconds >= 60).map((s) => ({ st: s.start, sec: s.seconds, en: s.start + (s.seconds + (s.pausedSec || 0)) * 1000, last: !!s.lastRound, eb: !!s.emBefore, d: s.date, pz: (s.pausedSec || 0) > 0 || (s.pauses || 0) > 0 }));
-    if (tmLive && kindOf(tmLive.type) === 'study') it.push({ st: tmLive.startWall, sec: Math.round(elapsedMs(tmLive) / 1000), en: Date.now(), last: !!tmLive.lastRound, eb: !!tmLive.emBefore, d: todayStr(), pz: (tmLive.pauseSec || 0) > 0 || (tmLive.pauseN || 0) > 0 || !!tmLive.pausedAt });
+    const wps = live(data.pauses).filter((q) => q.reason === 'work'); // v172: pauses marked Work do not make a round "not clean"
+    const workIn = (a, b) => { let sec = 0, n = 0; wps.forEach((q) => { if (q.start >= a - 2000 && q.start <= b) { sec += q.seconds; n++; } }); return { sec, n }; };
+    const it = sessList.filter((s) => kindOf(s.type) === 'study' && s.seconds >= 60).map((s) => { const w = workIn(s.start, s.start + (s.seconds + (s.pausedSec || 0)) * 1000 + 2000); return { st: s.start, sec: s.seconds, en: s.start + (s.seconds + (s.pausedSec || 0)) * 1000, last: !!s.lastRound, eb: !!s.emBefore, d: s.date, pz: (s.pausedSec || 0) - w.sec > 1 || (s.pauses || 0) - w.n > 0 }; });
+    if (tmLive && kindOf(tmLive.type) === 'study') it.push({ st: tmLive.startWall, sec: Math.round(elapsedMs(tmLive) / 1000), en: Date.now(), last: !!tmLive.lastRound, eb: !!tmLive.emBefore, d: todayStr(), pz: (tmLive.pauseSec || 0) - workIn(tmLive.startWall, Date.now()).sec > 1 || (tmLive.pauseN || 0) - workIn(tmLive.startWall, Date.now()).n > 0 || !!tmLive.pausedAt });
     it.sort((a, b) => a.st - b.st);
     // the same minutes can never count twice: a session (or a copy of the running timer) that overlaps an earlier one only counts for the part after it
     for (let i = 1, end = it.length ? it[0].en : 0; i < it.length; i++) {
@@ -6599,7 +6606,7 @@
     'toast-undo': () => { const f = toastUndo; toastUndo = null; $('#toast').hidden = true; if (f) f(); },
     'pause-reason': (el) => {
       const p = data.pauses.find((x) => x.id === el.dataset.id), v = el.dataset.v;
-      if (p && v) { p.reason = v; touch(p); persist(true); }
+      if (p && v) { const was = p.reason; p.reason = v; touch(p); persist(true); if (v === 'work' || was === 'work') setTimeout(render, 0); } // a Work pause is free: the points change
       $$(`[data-action=pause-reason][data-id="${el.dataset.id}"]`).forEach((b) => b.classList.toggle('on', !!v && b.dataset.v === v));
       if (el.closest('#pask')) { hidePask(); if (v) toast('Noted'); }
     },
