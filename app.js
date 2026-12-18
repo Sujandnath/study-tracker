@@ -2694,8 +2694,10 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 172, APP_DATE = '18 Dec 2026';
+  const APP_VERSION = 174, APP_DATE = '18 Dec 2026';
   const CHANGELOG = [
+    [174, '18 Dec', 'Fix: in Night mode the Focus chain list (and round rewards) stopped at midnight, so after 12 am it showed only the earlier rounds. It now keeps every round of the night, 8 am to 8 am.'],
+    [173, '18 Dec', 'The Weak subject earner now names the subject: "Weak subject (Reasoning)".'],
     [172, '18 Dec', 'A pause you mark as Work no longer cancels the clean-round bonus (pauses of a minute or more; shorter ones never counted). Other pauses still do. A pause that is still running counts until you resume and pick Work.'],
     [171, '18 Dec', 'Sync safety: the Day / Night switch and its night record now travel on their own timestamp, so changing another setting on a second device can no longer switch night mode off by accident (that would have recalculated your points).'],
     [170, '18 Dec', 'Pausing for work is free. There is a new Work reason when you say what pulled you away after a pause; a pause marked Work costs no points (the fee already counted while it ran is given back as soon as you pick Work).'],
@@ -4827,7 +4829,8 @@
           for (let i = 1; i <= 7; i++) (by[addDays(d, -i)] || []).forEach((s) => { if (skind(s) !== 'study') return; const t = tmap.get((s.topic || '').toLowerCase()); if (t && tot.has(t.subjectId)) tot.set(t.subjectId, tot.get(t.subjectId) + s.seconds); });
           studySess.forEach((s) => { const t = tmap.get((s.topic || '').toLowerCase()); if (t && today2.has(t.subjectId)) today2.set(t.subjectId, today2.get(t.subjectId) + s.seconds); });
           const vals = [...tot.values()], mn = Math.min(...vals), mx = Math.max(...vals);
-          if (mn < mx && [...tot.entries()].some(([id, x]) => x === mn && today2.get(id) >= v.weakMin * 60)) add('Weak subject', v.weak, 'earn');
+          const wk2 = mn < mx ? [...tot.entries()].filter(([id, x]) => x === mn && today2.get(id) >= v.weakMin * 60).map(([id]) => (subs.find((q) => q.id === id) || {}).name).filter(Boolean) : [];
+          if (mn < mx && [...tot.entries()].some(([id, x]) => x === mn && today2.get(id) >= v.weakMin * 60)) add(`Weak subject${wk2.length ? ` (${wk2.join(', ')})` : ''}`, v.weak, 'earn');
         }
         const ws = weekStart(d);
         if (v.boss > 0) { const bi = bossInfo(bc, ws); if (bi) { const bw = bossAt(bc, bi, d); if (bw.win && !(d > ws && bossAt(bc, bi, addDays(d, -1)).win)) { add(bi.rematch ? 'Weekly boss defeated (rematch x1.5)' : 'Weekly boss defeated', bi.reward, 'earn'); if (bi.loot.kind === 'pts') add('Boss loot: bonus points', bi.loot.amount, 'earn'); } } }
@@ -5743,7 +5746,7 @@
         reset(); bankLeft = 0;
       }
     }
-    if (day) { const on = (ms) => ms === undefined || ymd(new Date(ms)) === day; for (let i = log.length - 1; i >= 0; i--) if (!on(log[i].ms)) log.splice(i, 1); for (let i = events.length - 1; i >= 0; i--) if (!on(events[i].t)) events.splice(i, 1); }
+    if (day) { const on = (ms) => ms === undefined || ptKeyT(ms, ymd(new Date(ms))) === day; /* v174: night-aware */ for (let i = log.length - 1; i >= 0; i--) if (!on(log[i].ms)) log.splice(i, 1); for (let i = events.length - 1; i >= 0; i--) if (!on(events[i].t)) events.splice(i, 1); }
     return { k, acc, events, cleans, parts, log, maxK, doneN, paid: false, lastEn: last, late, done: false, closed, emUsed: emN >= ROUND_EM_N, emN, emSec, emActive: !!(tmLive && tmLive.emergency), bank, bankLeft, allow: allowSec(bank), bankOn: true, safeAt, dirty };
   }
   // routine logging: small rewards for categories that have "earn" set (meals, shower...), capped per day
