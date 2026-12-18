@@ -2696,7 +2696,7 @@
   // =====================================================================
   const APP_VERSION = 174, APP_DATE = '18 Dec 2026';
   const CHANGELOG = [
-    [174, '18 Dec', 'Fix: in Night mode the Focus chain list (and round rewards) stopped at midnight, so after 12 am it showed only the earlier rounds. It now keeps every round of the night, 8 am to 8 am.'],
+    [174, '18 Dec', 'Fix: chain loot earned after midnight in Night mode (rounds 4, 6 …) was never paid; it is now, and is also paid when no timer is running. Also: in Night mode the Focus chain list (and round rewards) stopped at midnight, so after 12 am it showed only the earlier rounds. It now keeps every round of the night, 8 am to 8 am.'],
     [173, '18 Dec', 'The Weak subject earner now names the subject: "Weak subject (Reasoning)".'],
     [172, '18 Dec', 'A pause you mark as Work no longer cancels the clean-round bonus (pauses of a minute or more; shorter ones never counted). Other pauses still do. A pause that is still running counts until you resume and pick Work.'],
     [171, '18 Dec', 'Sync safety: the Day / Night switch and its night record now travel on their own timestamp, so changing another setting on a second device can no longer switch night mode off by accident (that would have recalculated your points).'],
@@ -5512,7 +5512,7 @@
     let changed = false;
     rn.events.forEach((e, i) => {
       if (!isMs(e.k) || e.last || !(e.t >= since)) return;
-      const key = `${todayStr()}:${e.k}:${rn.events.slice(0, i).filter((x) => x.k === e.k).length}`; // the date, the round and which time today it was reached
+      const key = `${ptTodayKey()}:${e.k}:${rn.events.slice(0, i).filter((x) => x.k === e.k).length}`; // the date, the round and which time today it was reached
       if (live(data.redemptions).some((x) => x.prizeKey === key)) return;
       const pr = msPickPrize(e.k), bonus = ptv()['msR' + msKey(e.k)] || 0;
       data.redemptions.push(touch({ id: uid(), rewardId: '', name: pr ? `${pr.name} (chain prize)` : `Round ${e.k} milestone`, cost: 0, date: todayStr(), prizeKey: key, chainPrize: e.k, ...(pr ? { pending: true, lootName: pr.name, lootRid: pr.id, rar: pr.rarity } : { noPrize: true }) }));
@@ -5832,7 +5832,7 @@
     lg.hidden = !r.log.length; lg.querySelector('summary').textContent = `Today's rounds (${r.log.filter((e) => e.t === 'round').length})`; lg.querySelector('.ch-tl').innerHTML = chainRowsHtml(r);
   }
   function chainRowsHtml(r) { // v168: the list under the chain card (also refreshed by the clock)
-    const td = todayStr();
+    const td = ptTodayKey();
     const how = { late: 'chain ended', break: 'break', emergency: 'emergency break', skip: 'break skipped', routine: 'shower / meal', restored: 'chain restored', last: 'last round', done: 'hour done' };
     const kSeen = {}, prizes = live(data.redemptions).filter((x) => x.chainPrize);
     const lootOf = (e) => { // v146: the chain loot dropped at this round
@@ -7037,6 +7037,7 @@
     render();
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch { /* ignore */ }
     setInterval(tick, 500);
+    setInterval(() => { try { if (!document.hidden && !data.timer) { const rn = roundNow(); if (rn.bankOn) chainClaims(rn); } } catch (e) {} }, 10000); // v174: loot that was earned is paid even when no timer is running
     if (sync.token) runSync();
     bkInit();
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
