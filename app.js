@@ -203,6 +203,7 @@
     if (d.pointsCfg.penalties === undefined) d.pointsCfg.penalties = true;
     if (!d.pointsCfg.v || typeof d.pointsCfg.v !== 'object') d.pointsCfg.v = {};
     if (!Array.isArray(d.pointsCfg.hist)) d.pointsCfg.hist = []; // dated changes of the point values: {at, k, from, to}, so a change counts only from the moment it was made
+    if (d.pointsCfg.v.heldTo === undefined || d.pointsCfg.v.heldTo === 840) { /* v176: Held out window now closes at 9 am; earlier days keep 2 pm */ d.pointsCfg.hist.push({ at: Date.now(), k: 'heldTo', from: 840, to: 540 }); d.pointsCfg.v.heldTo = 540; d.pointsCfg.updatedAt = Date.now(); }
     d.pointsCfg.updatedAt = d.pointsCfg.updatedAt || 0;
     d.pointsCfg.lockUntil = d.pointsCfg.lockUntil || 0;
     d.pointsCfg.planBy = d.pointsCfg.planBy || '08:00';
@@ -2694,8 +2695,11 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 174, APP_DATE = '18 Dec 2026';
+  const APP_VERSION = 177, APP_DATE = '18 Dec 2026';
   const CHANGELOG = [
+    [177, '19 Dec', 'Boss rework. The mini boss is gone (mini bosses you already won keep their points and loot). The boss is no longer tied to Monday to Sunday: it lasts 7 days from any start day, and the next one starts the day after the last is beaten, given up or runs out of time. New Accept defeat button: it counts as a loss, so the boss returns the next day as a rematch one level lower. Bosses up to the week of 14 Dec are unchanged.'],
+    [176, '18 Dec', 'Held out till 8 am: the sleep must now start between 8 and 9 am (before: up to 2 pm), with no sleep between 12 am and 8 am. Earlier days keep the old window. You can change the closing time in Points settings.'],
+    [175, '18 Dec', 'Chain loot: this night\'s milestone rounds are always paid, even if the loot start date on this device is later. (If loot still does not appear, send a screenshot of Settings > About.)'],
     [174, '18 Dec', 'Fix: chain loot earned after midnight in Night mode (rounds 4, 6 …) was never paid; it is now, and is also paid when no timer is running. Also: in Night mode the Focus chain list (and round rewards) stopped at midnight, so after 12 am it showed only the earlier rounds. It now keeps every round of the night, 8 am to 8 am.'],
     [173, '18 Dec', 'The Weak subject earner now names the subject: "Weak subject (Reasoning)".'],
     [172, '18 Dec', 'A pause you mark as Work no longer cancels the clean-round bonus (pauses of a minute or more; shorter ones never counted). Other pauses still do. A pause that is still running counts until you resume and pick Work.'],
@@ -2845,13 +2849,13 @@
         `Study pays <b>${v.study30} points per 30 minutes</b> (per minute). Reaching your daily goal (${short(st.dailyGoalMin * 60)}) earns <b>+${v.goal}</b>.`,
         ...(st.goalPlan || []).filter((e) => e.from).sort((a, b) => (a.from < b.from ? -1 : 1)).map((e) => `From <b>${fmtLong(e.from)}</b> your goal is <b>${short(e.min * 60)}</b>${e.boost ? ` and study points and the goal bonus get <b>+${e.boost}%</b> on those days` : ''}. Earlier days keep their own goal.`),
         `A rest day or a streak shield does not break your streak.`])}
-      ${sec('Weekly boss', [
-        `Every Monday a boss appears. Beat it by Sunday: study your target hours, study <b>1h+ on 5 days</b>, and give <b>every subject</b> a share (10% of the target, at least 1h).`,
-        `The target is your <b>last 2 weeks' average</b> plus 10% + 5% per boss level (max +40%). Pick <b>Normal</b> (one level lower), <b>Hard</b> or <b>Brutal</b> (one higher) before you study an hour that week.`,
+      ${sec('Boss', [
+        `A boss lasts <b>7 days</b> and can start on any day. Beat it before time runs out: study your target hours, study <b>1h+ on 5 days</b>, and give <b>every subject</b> a share (10% of the target, at least 1h). When a boss is beaten, given up or runs out of time, the next one starts <b>the next day</b> by itself.`,
+        `The target is your <b>last 2 weeks' average</b> plus 10% + 5% per boss level (max +40%). Pick <b>Normal</b> (one level lower), <b>Hard</b> or <b>Brutal</b> (one higher) before you study an hour against it.`,
         `Reward: <b>+${v.boss}</b> at level 1, <b>+${BOSS_STEP}</b> more for each level above. Hard wins raise your level by 1, Brutal by 2, Normal keeps it. A loss drops it by 1 (never below 1).`,
+        `<b>Accept defeat</b> gives up the fight at any time. It counts as a loss, with no reward: the boss comes back tomorrow, one level lower. Running out of time counts the same way.`,
         `After a loss the same boss comes back as a <b>rematch</b> worth <b>×1.5</b> points.`,
-        `A win drops <b>loot</b>: bonus points, a goal discount, a loan fee waiver, a streak shield or a rest day. Better odds at higher levels, and a rare or better at least every 4th win. Loot waits in the Shop until you use it.`,
-        `<b>Mini boss:</b> if the weekly boss is beaten with at least one day left, a mini boss takes the remaining days (none if it falls on the last day). It has the same three goals scaled to those days (study target: your average day for each day left on Normal, 115% Hard, 130% Brutal), the same Normal / Hard / Brutal choice, pays <b>+${v.mini}</b> at level 1 (<b>+${v.miniStep}</b> per level above) and drops <b>+25 points</b> or sometimes a goal discount or loan fee waiver. Losing it costs nothing.`])}
+        `A win drops <b>loot</b>: bonus points, a goal discount, a loan fee waiver, a streak shield or a rest day. Better odds at higher levels, and a rare or better at least every 4th win. Loot waits in the Shop until you use it.`])}
       ${sec('Timetable blocks', [
         `A block counts as done when you study <b>90%</b> of its planned length, or when you mark it complete.`,
         `A block pays <b>${v.blockM} points per hour</b> of its length: 30 minutes pays half, 2 hours pays double, and the most one block pays is <b>${v.blockM * 3}</b> (3 hours). This applies from ${cfg.blockFrom ? fmtLong(cfg.blockFrom) : 'today'}; earlier days paid a flat ${v.blockM}.`,
@@ -4289,19 +4293,19 @@
   };
   const bedEarly = (s, v) => { if (skind(s) !== 'sleep' || s.seconds < v.bedMinH * 3600) return false; const t = new Date(s.start), tod = t.getHours() * 60 + t.getMinutes(); return tod >= 1080 || tod < v.bedBy; };
   const PAUSE_FEE_FROM = Date.UTC(2026, 10, 26, 23, 0); // 04:30 IST on 27 Nov 2026: pauses before the fee existed stay free
-  const PT_DEFAULTS = { badMult: 0.5, msR4: 0, msR6: 0, msR8: 0, bigR4: 0.5, bigR6: 1, bigR8: 2, recBonus: 25, tenMin: 5, tenMax: 3, bedBonus: 15, bedBy: 30, bedMinH: 5, heldBonus: 15, heldFrom: 480, heldTo: 840, heldMinH: 4, pauseFee: 5, cleanBonus: 5, ytPrice5: 15, ytPrice15: 30, ytPrice: 50, ytMin: 30, ytPagePct: 25, clPrice: 40, clMin: 15, claudeStudy: 0, ottPrice: 60, ottMin: 30, study30: 10, workout30: 10, workoutMax: 3, moveMin: 20, move: 40, missMove: 10, activeBrk: 5, activeMax: 3, fuel: 5, goal: 50, stretchMin: 540, stretch: 100, plan: 15, loanFee: 25, loanMax: 1500, loanShare: 50, planWindow: 60, earlyFloor: 50, blockH: 30, blockM: 20, blockL: 10, roundBase: 10, roundStep: 5, roundCap: 40, restorePct: 100, restoreMax: 0, restoreStep: 0, routineCap: 10, subjDay: 30, subjMin: 20, missSubject: 5, checkin: 5, journal: 5, sleep: 5, streak3: 20, streak7: 50, streak30: 150, allSubjects: 50, missGoal: 20, missBlock: 10, cap: 30, meditate30: 10, meditateMax: 2, earlyStart: 15, earlyWin: 60, wakeSteady: 10, wakeWin: 30, revise: 10, weak: 15, weakMin: 30, noMiss: 25, boss: 300, mini: 100, miniStep: 15, weekGoalH: 20, perfectWeek: 100, improve: 30, comeback: 20, comebackMin: 60, streak14: 30, mile50: 50, mile100: 100, mile250: 250, weekReview: 15, mock: 30, mockBeat: 15, discPct: 30 };
+  const PT_DEFAULTS = { badMult: 0.5, msR4: 0, msR6: 0, msR8: 0, bigR4: 0.5, bigR6: 1, bigR8: 2, recBonus: 25, tenMin: 5, tenMax: 3, bedBonus: 15, bedBy: 30, bedMinH: 5, heldBonus: 15, heldFrom: 480, heldTo: 540, heldMinH: 4, pauseFee: 5, cleanBonus: 5, ytPrice5: 15, ytPrice15: 30, ytPrice: 50, ytMin: 30, ytPagePct: 25, clPrice: 40, clMin: 15, claudeStudy: 0, ottPrice: 60, ottMin: 30, study30: 10, workout30: 10, workoutMax: 3, moveMin: 20, move: 40, missMove: 10, activeBrk: 5, activeMax: 3, fuel: 5, goal: 50, stretchMin: 540, stretch: 100, plan: 15, loanFee: 25, loanMax: 1500, loanShare: 50, planWindow: 60, earlyFloor: 50, blockH: 30, blockM: 20, blockL: 10, roundBase: 10, roundStep: 5, roundCap: 40, restorePct: 100, restoreMax: 0, restoreStep: 0, routineCap: 10, subjDay: 30, subjMin: 20, missSubject: 5, checkin: 5, journal: 5, sleep: 5, streak3: 20, streak7: 50, streak30: 150, allSubjects: 50, missGoal: 20, missBlock: 10, cap: 30, meditate30: 10, meditateMax: 2, earlyStart: 15, earlyWin: 60, wakeSteady: 10, wakeWin: 30, revise: 10, weak: 15, weakMin: 30, noMiss: 25, boss: 300, mini: 100, miniStep: 15, weekGoalH: 20, perfectWeek: 100, improve: 30, comeback: 20, comebackMin: 60, streak14: 30, mile50: 50, mile100: 100, mile250: 250, weekReview: 15, mock: 30, mockBeat: 15, discPct: 30 };
   const PT_LABELS = [
     ['badMult', 'Bad-habit rewards: chance multiplier in chain loot (1 = same as others, 0.5 = half as likely)'],
     ['study30', 'Study, per 30 minutes (paid per minute)'], ['workout30', 'Workout, per 30 minutes (paid per minute)'], ['workoutMax', 'Workout: most 30-minute blocks counted per day'], ['moveMin', 'Move goal: minutes of workout in a day'], ['move', 'Move goal reached (workout)'], ['missMove', 'Move goal missed, no workout: penalty (not on rest days)'], ['activeBrk', 'Active break (8+ minutes of workout in a focus-round break): reward'], ['activeMax', 'Active break (workout): most counted per day'], ['fuel', 'Fuel bonus: percent extra on study-minute points on workout days (Move goal reached)'], ['meditate30', 'Meditation, per 30 minutes (paid per minute)'], ['meditateMax', 'Meditation: most 30-minute blocks counted per day'], ['goal', 'Daily goal reached'], ['stretchMin', 'Stretch goal (minutes of study)'], ['stretch', 'Stretch goal reached (bonus on top)'], ['plan', 'Planned the day early'], ['planWindow', 'Plan within this many minutes of waking'], ['earlyFloor', 'Finish a block early: minimum % of the planned time'], ['loanFee', 'Loan fee (%, charged up front)'], ['loanMax', 'Loan: maximum amount'], ['loanShare', 'Loan auto-repay share of daily earnings (%)'],
     ['blockM', 'Study block done: reward per hour of block length (30 min pays half, max 3 hours)'], ['routineCap', 'Routine logging (meals, shower…): maximum points per day'], ['roundBase', 'Focus round 2 reward (1h of study, then a break and back in 15 min)'], ['roundStep', 'Focus rounds: extra for each round after'], ['roundCap', 'Focus rounds: maximum reward'], ['subjDay', 'Every subject studied today: reward'], ['subjMin', 'Minutes of study per subject to count today'], ['missSubject', 'Subject skipped today: penalty each'],
-    ['msR4', 'Chain loot, Round 4: bonus points (0 = prize only)'], ['msR6', 'Chain loot, Round 6: bonus points (0 = prize only)'], ['msR8', 'Chain loot, Round 8 and every 2 rounds after (10, 12, 14…): bonus points (0 = prize only)'], ['bigR4', 'Chain prize at Round 4: total chance (%) of a 1,999+ point reward'], ['bigR6', 'Chain prize at Round 6: total chance (%) of a 1,999+ point reward'], ['bigR8', 'Chain prize at Round 8 and after: total chance (%) of a 1,999+ point reward'], ['recBonus', 'New personal-best chain bonus'], ['tenMin', 'Just 10 minutes: bonus for reaching 10 minutes (0 = off)'], ['tenMax', 'Just 10 minutes: most bonuses per day'], ['checkin', 'Evening check-in'], ['journal', 'Journal entry'], ['sleep', 'Sleep logged'], ['bedBonus', 'Early bedtime bonus (a sleep entry that starts before the cutoff; 0 = off)'], ['bedBy', 'Early bedtime cutoff, in minutes after midnight (30 = 12:30 am)'], ['bedMinH', 'Early bedtime: least hours of sleep that count'], ['heldBonus', 'Held out till morning (night shift): bonus when your sleep starts in the morning window and you did not sleep earlier that night (0 = off)'], ['heldFrom', 'Held out till morning: window opens, in minutes after midnight (480 = 8 am)'], ['heldTo', 'Held out till morning: window closes, in minutes after midnight (840 = 2 pm)'], ['heldMinH', 'Held out till morning: least hours of sleep that count'],
+    ['msR4', 'Chain loot, Round 4: bonus points (0 = prize only)'], ['msR6', 'Chain loot, Round 6: bonus points (0 = prize only)'], ['msR8', 'Chain loot, Round 8 and every 2 rounds after (10, 12, 14…): bonus points (0 = prize only)'], ['bigR4', 'Chain prize at Round 4: total chance (%) of a 1,999+ point reward'], ['bigR6', 'Chain prize at Round 6: total chance (%) of a 1,999+ point reward'], ['bigR8', 'Chain prize at Round 8 and after: total chance (%) of a 1,999+ point reward'], ['recBonus', 'New personal-best chain bonus'], ['tenMin', 'Just 10 minutes: bonus for reaching 10 minutes (0 = off)'], ['tenMax', 'Just 10 minutes: most bonuses per day'], ['checkin', 'Evening check-in'], ['journal', 'Journal entry'], ['sleep', 'Sleep logged'], ['bedBonus', 'Early bedtime bonus (a sleep entry that starts before the cutoff; 0 = off)'], ['bedBy', 'Early bedtime cutoff, in minutes after midnight (30 = 12:30 am)'], ['bedMinH', 'Early bedtime: least hours of sleep that count'], ['heldBonus', 'Held out till morning (night shift): bonus when your sleep starts in the morning window and you did not sleep earlier that night (0 = off)'], ['heldFrom', 'Held out till morning: window opens, in minutes after midnight (480 = 8 am)'], ['heldTo', 'Held out till morning: window closes, in minutes after midnight (540 = 9 am)'], ['heldMinH', 'Held out till morning: least hours of sleep that count'],
     ['streak3', '3-day streak'], ['streak7', '7-day streak'], ['streak30', '30-day streak'], ['allSubjects', 'Every subject studied in a week'],
     ['missGoal', 'Missed goal: maximum penalty'], ['missBlock', 'Missed study block'], ['cap', 'Daily penalty cap'], ['restoreMax', 'Chain restores allowed per day (0 = no limit)'], ['restoreStep', 'Chain restore: price increase for each extra restore the same day, in % (0 = same price every time)'], ['restorePct', 'Chain restore price: % of the next round\'s reward (100 = the same, 50 = half, 0 = free)'], ['pauseFee', 'Pause fee: points per paused minute (study timer, from the 1st full minute; 0 = off)'], ['cleanBonus', 'Clean round: bonus for a full 60-minute round with no pause (0 = off)'], ['ytPrice5', 'YouTube unlock reward, 5 minutes: price'], ['ytPrice15', 'YouTube unlock reward, 15 minutes: price'], ['ytPrice', 'YouTube unlock (switch and 30-minute reward): price (0 = free)'], ['ytPagePct', 'YouTube block page: unlock price as a percent of the normal price (needs the extension and a Study Tracker tab)'], ['clPrice', 'Claude blocker: points to unlock it (switch and 15-minute reward; 0 = free)'], ['ottPrice', 'OTT blocker: points to unlock it (switch; 0 = free)'], ['ottMin', 'OTT blocker: minutes it stays unlocked (switch)'], ['clMin', 'Claude blocker: minutes it stays unlocked (switch)'], ['claudeStudy', 'Claude blocker: stay open while a study timer runs (1 = yes, 0 = no)'], ['ytMin', 'YouTube blocker: minutes it stays unlocked before it blocks itself again'],
     ['earlyStart', 'Early start: first study within the window after waking'], ['earlyWin', 'Early start window (minutes after waking)'],
     ['wakeSteady', 'Steady wake time (within the window of your usual week)'], ['wakeWin', 'Steady wake window (minutes)'],
     ['revise', 'Revision: study a topic last covered 3+ days ago (10+ min)'], 
     ['weak', 'Weak subject: time on your least-studied subject this week'], ['weakMin', 'Weak subject minutes needed'],
-    ['noMiss', 'No-miss day: every planned study block done (2+ blocks)'], ['boss', 'Weekly boss reward at level 1 (+50 for each level above 1)'], ['mini', 'Mini boss reward at level 1 (0 = no mini boss)'], ['miniStep', 'Mini boss: extra reward for each level above 1'], ['weekGoalH', 'Weekly boss starting target when there is no history (hours)'],
+    ['noMiss', 'No-miss day: every planned study block done (2+ blocks)'], ['boss', 'Boss reward at level 1 (+50 for each level above 1)'], ['weekGoalH', 'Weekly boss starting target when there is no history (hours)'],
     ['perfectWeek', 'Perfect week: daily goal met on every non-rest day'], ['improve', 'Improvement: week beats last week by 10%+'],
     ['comeback', 'Comeback: study after a day with none'], ['comebackMin', 'Comeback minutes needed'],
     ['streak14', '14-day streak'], ['mile50', 'Milestone: 50 hours of study in total'], ['mile100', 'Milestone: 100 hours of study in total'], ['mile250', 'Milestone: 250 hours of study in total'],
@@ -4502,22 +4506,35 @@
     return { tier, eff, up, target, need: Math.max(3600, Math.round(target * 0.10 / 900) * 900), reward: Math.max(0, reward), hist: b.hist };
   }
   const bossTierOf = (ws) => { const t = data.settings.boss && data.settings.boss.tiers && data.settings.boss.tiers[ws]; return BOSS_TIERS[t] ? t : 'h'; };
-  // walks every week since you started: level, target, result, loot
+  // v177: rolling bosses. Up to BOSS_ROLL_FROM the bosses are the old Monday-to-Sunday weeks. From then on a boss lasts 7 days from ANY start day, and the next one starts
+  // the day after this one is defeated, given up (accept defeat) or runs out of time. A loss or a given-up boss drops one level and comes back as a rematch.
+  const BOSS_ROLL_FROM = '2026-12-14';
   function bossBuild(c) {
-    c.weeks = {}; const cur = weekStart(c.td);
-    let L = 1, dry = 0, prev = null;
-    for (let ws = weekStart(c.start); ws <= cur; ws = addDays(ws, 7)) {
-      const rematch = !!(prev && prev.done && !prev.win), tier = bossTierOf(ws), set = bossSet(c, ws, L, tier, rematch);
+    c.weeks = {}; c.list = [];
+    const conc = (data.settings.boss && data.settings.boss.conceded) || {};
+    let L = 1, dry = 0, prev = null, ws = c.start >= BOSS_ROLL_FROM ? c.start : weekStart(c.start);
+    for (let guard = 0; ws <= c.td && guard < 400; guard++) {
+      const legacy = ws < BOSS_ROLL_FROM, end = addDays(ws, 6);
+      const rematch = !!(prev && prev.over && !prev.win), tier = bossTierOf(ws), set = bossSet(c, ws, L, tier, rematch);
       const look = rematch ? prev.look : { idx: bossPick(ws, prev ? prev.look.idx : -1) };
-      const info = { ws, level: L, rematch, look, ...set, dry, done: addDays(ws, 6) < c.td, win: false, loot: bossRoll(ws, set.eff, dry) };
-      const end = info.done ? addDays(ws, 6) : c.td, res = bossAt(c, info, end);
-      info.win = res.win;
-      if (info.done) {
+      const info = { ws, end, legacy, level: L, rematch, look, ...set, dry, done: end < c.td, win: false, winDay: null, conceded: false, eEnd: end, over: false, loot: bossRoll(ws, set.eff, dry) };
+      const cd = !legacy && conc[ws] && conc[ws] >= ws && conc[ws] <= end ? conc[ws] : null;
+      let lim = c.td < end ? c.td : end; if (cd && cd < lim) lim = cd;
+      for (let x = ws; x <= lim; x = addDays(x, 1)) { if (bossAt(c, info, x).win) { info.win = true; info.winDay = x; break; } }
+      if (legacy) { info.over = info.done; }
+      else if (info.win) { info.over = true; info.eEnd = info.winDay; }
+      else if (cd) { info.over = true; info.conceded = true; info.eEnd = cd; }
+      else if (end < c.td) { info.over = true; info.eEnd = end; }
+      if (info.over) {
         if (info.win) { L = Math.min(BOSS_LVMAX, L + (tier === 'b' ? 2 : tier === 'h' ? 1 : 0)); dry = info.loot.rarity === 'common' ? dry + 1 : 0; } else L = Math.max(1, L - 1);
       }
-      c.weeks[ws] = info; prev = info;
+      c.weeks[ws] = info; c.list.push(info); prev = info;
+      if (!info.over) break;
+      ws = legacy ? addDays(ws, 7) : addDays(info.eEnd, 1);
     }
   }
+  const bossCur = (c) => { if (!c.weeks) bossBuild(c); return c.list[c.list.length - 1] || null; }; // the boss you are fighting today (or the one that just ended today)
+  const bossOn = (c, d) => { if (!c.weeks) bossBuild(c); return c.list.find((w) => d >= w.ws && d <= (w.legacy ? w.end : w.over ? w.eEnd : w.end)) || null; };
   const bossInfo = (c, ws) => { if (!c.weeks) bossBuild(c); return c.weeks[ws]; };
   // v147: the mini boss. When the weekly boss dies with at least a day left, a smaller boss takes the days that remain.
   const bossRange = (c, from, end, tgt, daysNeed, need) => { // progress from `from` to `end` (study only)
@@ -4535,7 +4552,7 @@
   function bossMini(c, info) {
     c.minis = c.minis || {}; if (info.ws in c.minis) return c.minis[info.ws];
     const v = ptv(); let out = null;
-    if (v.mini > 0 && info.win) {
+    if (v.mini > 0 && info.win && info.legacy) {
       const ws = info.ws, last = addDays(ws, 6), lim = c.td < last ? c.td : last;
       let wd = null; for (let x = ws; x <= lim; x = addDays(x, 1)) { if (bossAt(c, info, x).win) { wd = x; break; } }
       if (wd && wd < last) {
@@ -4555,7 +4572,7 @@
   const bossMiniAt = (c, mi, d) => (d < mi.start ? bossRange(c, mi.start, addDays(mi.start, -1), mi.target, mi.daysNeed, mi.need) : bossRange(c, mi.start, d < mi.end ? d : mi.end, mi.target, mi.daysNeed, mi.need));
   // progress of week `info` counting days ws..d
   function bossAt(c, info, d) {
-    const ws = info.ws, end = d < addDays(ws, 6) ? d : addDays(ws, 6), ss = new Map(c.subs.map((x) => [x.id, 0]));
+    const ws = info.ws, end = d < info.end ? d : info.end, ss = new Map(c.subs.map((x) => [x.id, 0]));
     let hrs = 0, days = 0;
     for (let x = ws; x <= end; x = addDays(x, 1)) {
       const s = c.sOf(x); hrs += s; if (s >= BOSS_DAYSEC) days++;
@@ -4573,35 +4590,12 @@
     const minis = Object.values(c.weeks).map((w) => bossMini(c, w)).filter((m) => m && m.win && m.loot.kind !== 'pts' && !used.has(m.key)).map((m) => ({ ws: m.key, kind: m.loot.kind, rarity: m.loot.rarity, name: BOSS_LOOT[m.loot.kind][0], icon: BOSS_LOOT[m.loot.kind][1], look: { idx: m.idx, name: MINI_ROSTER[m.idx][0] }, level: m.level, mini: true }));
     return big.concat(minis);
   }
-  function miniBossCard() {
-    const v = ptv(); if (!(v.boss > 0) || !(v.mini > 0)) return '';
-    const c = bossCtx(), td = c.td, ws = weekStart(td), info = bossInfo(c, ws), mi = info && bossMini(c, info); if (!mi) return '';
-    const b = bossMiniAt(c, mi, td), started = td >= mi.start, locked = started && b.hrs >= 3600, hp = Math.max(0, 100 - b.hrs / mi.target * 100);
-    const goalsLeft = [b.hOk, b.dOk, c.subs.length ? b.sOk : true].filter((x) => !x).length, hpShow = !b.win && goalsLeft ? Math.max(hp, 6) : hp, left = daysBetween(td, mi.end);
-    const row = (ok, text) => `<div class="bs-row ${ok ? 'ok' : ''}"><span>${ok ? '✓' : '○'}</span>${text}</div>`;
-    const tiers = Object.entries(BOSS_TIERS).map(([k, [lab]]) => {
-      const eff = Math.max(0, Math.min(BOSS_LVMAX, mi.level + BOSS_TIERS[k][1])), tg = miniTarget(c, ws, mi.n, k);
-      return `<button class="bs-tier ${mi.tier === k ? 'on' : ''}" ${locked ? 'disabled' : ''} data-action="mini-tier" data-t="${k}"><b>${lab}</b><span>${short(tg)}</span><em>+${Math.max(0, v.mini + v.miniStep * (eff - 1))}</em></button>`; }).join('');
-    const a = bossArt(mi.idx, Math.min(mi.eff, 6), b.win, MINI_ROSTER), lname = BOSS_LOOT[mi.loot.kind];
-    const lootLine = b.win ? `<div class="bs-loot ${mi.loot.rarity}"><span>${lname[1]}</span><div><b>${mi.loot.rarity.toUpperCase()} loot: ${mi.loot.kind === 'pts' ? '+' + mi.loot.amount + ' bonus points' : lname[0]}</b>${mi.loot.kind === 'pts' ? '' : '<small>Waiting in your Shop</small>'}</div></div>` : '';
-    const when = started ? `${left} ${left === 1 ? 'day' : 'days'} left (to ${fmtShort(mi.end)})` : `Starts ${td === addDays(mi.start, -1) ? 'tomorrow' : fmtShort(mi.start)} · ${mi.n} ${mi.n === 1 ? 'day' : 'days'}`;
-    return `<div class="card boss minib ${b.win ? 'won' : ''}">
-      <h2>🗡️ Mini boss <small>Level ${mi.level} · +${mi.reward}</small></h2>
-      <div class="bs-name ${b.win ? 'bs-dead' : ''}"><div class="bs-panel" style="background:${a.bg}">${a.svg}</div><div class="bs-info"><div class="bs-nm"><b>${esc(a.name)}</b>${locked ? `<span class="bs-tc t-${mi.tier}">${BOSS_TIERS[mi.tier][0]}</span>` : ''}</div><div class="bs-taunt">“${esc(a.flavour)}”</div><div class="note">Left over from the weekly boss · ${when}</div></div></div>
-      ${locked ? '' : `<div class="bs-tiers" title="Pick the mini boss difficulty">${tiers}</div><div class="note" style="margin:-4px 0 10px">Pick your difficulty. It locks once you study an hour in its days.</div>`}
-      <div class="bs-hp" title="Boss health"><i style="width:${hpShow}%"></i><span>${b.win ? 'Defeated' : !started ? 'Not started' : hp <= 0 ? `Almost dead · ${goalsLeft} ${goalsLeft === 1 ? 'goal' : 'goals'} left` : Math.round(hp) + '% health left'}</span></div>
-      ${row(b.hOk, `Study <b>${short(b.hrs)}</b> of <b>${short(mi.target)}</b>`)}
-      ${row(b.dOk, `Study 1h+ on <b>${Math.min(b.days, mi.daysNeed)}</b> of ${mi.daysNeed} ${mi.daysNeed === 1 ? 'day' : 'days'}`)}
-      ${c.subs.length ? `<div class="bs-row ${b.sOk ? 'ok' : ''}"><span>${b.sOk ? '✓' : '○'}</span><div>Every subject at least <b>${short(mi.need)}</b><div class="gl-chips" style="margin-top:6px">${c.subs.map((x) => { const got = b.ss.get(x.id), ok = got >= mi.need; return `<span class="${ok ? 'ok' : 'no'}">${ok ? '✓' : ''} ${esc(x.name)}</span>`; }).join('')}</div></div></div>` : ''}
-      ${b.win ? `<div class="bs-win">Mini boss defeated! +${mi.reward} points</div>${lootLine}` : ''}
-    </div>`;
-  }
   function bossCard() {
     const v = ptv(); if (!(v.boss > 0)) return '';
-    const c = bossCtx(), td = c.td, ws = weekStart(td), info = bossInfo(c, ws); if (!info) return '';
-    const b = bossAt(c, info, td), lastWs = addDays(ws, -7), li = c.weeks[lastWs];
-    const left = daysBetween(td, addDays(ws, 6)), idx = 7 - left, hp = Math.max(0, 100 - b.hrs / info.target * 100), perDay = left > 0 ? Math.max(0, info.target - b.hrs) / left : 0;
-    const paceFrac = (idx + 1) / 7, ahead = b.hrs - info.target * paceFrac, locked = b.hrs >= 3600;
+    const c = bossCtx(), td = c.td, info = bossCur(c); if (!info) return '';
+    const ws = info.ws, b = bossAt(c, info, td), li = c.list.length > 1 ? c.list[c.list.length - 2] : null;
+    const left = Math.max(0, daysBetween(td, info.end)), idx = 7 - left, hp = Math.max(0, 100 - b.hrs / info.target * 100), perDay = left > 0 ? Math.max(0, info.target - b.hrs) / left : 0;
+    const paceFrac = Math.min(1, (idx + 1) / 7), ahead = b.hrs - info.target * paceFrac, locked = b.hrs >= 3600;
     const goalsLeft = [b.hOk, b.dOk, c.subs.length ? b.sOk : true].filter((x) => !x).length, hpShow = !b.win && goalsLeft ? Math.max(hp, 6) : hp; // the hours alone do not kill the boss: a sliver stays until every goal is done
     const row = (ok, text) => `<div class="bs-row ${ok ? 'ok' : ''}"><span>${ok ? '✓' : '○'}</span>${text}</div>`;
     const tiers = Object.entries(BOSS_TIERS).map(([k, [lab]]) => { const x = bossSet(c, ws, info.level, k, info.rematch);
@@ -4609,16 +4603,16 @@
     const loot = info.loot, lname = BOSS_LOOT[loot.kind];
     const lootLine = b.win ? `<div class="bs-loot ${loot.rarity}"><span>${lname[1]}</span><div><b>${loot.rarity.toUpperCase()} loot: ${loot.kind === 'pts' ? '+' + loot.amount + ' bonus points' : lname[0]}</b>${loot.kind === 'pts' ? '' : '<small>Waiting in your Shop</small>'}</div></div>` : '';
     return `<div class="card boss ${b.win ? 'won' : ''}">
-      <h2>⚔️ Weekly boss <small>Level ${info.level} · +${info.reward}</small></h2>
+      <h2>⚔️ Boss <small>Level ${info.level} · +${info.reward} · day ${Math.max(1, Math.min(7, idx))} of 7</small></h2>
       ${(() => { const a = bossArt(info.look.idx, info.level, b.win); return `<div class="bs-name ${b.win ? 'bs-dead' : ''}"><div class="bs-panel" style="background:${a.bg}">${a.svg}</div><div class="bs-info"><div class="bs-nm"><b>${esc(a.name)}</b>${locked ? `<span class="bs-tc t-${info.tier}">${BOSS_TIERS[info.tier][0]}</span>` : ''}</div>${info.rematch ? '<span class="bs-rm">REMATCH ×1.5</span>' : ''}<div class="bs-taunt">“${esc(a.flavour)}”</div><div class="note">${BOSS_TIERS[info.tier][0]} · ${info.hist ? `+${Math.round(info.up * 100)}% on your 2-week average` : 'starting target (no recent weeks to average yet)'}</div></div></div>`; })()}
-      ${locked ? '' : `<div class="bs-tiers" title="Pick this week's difficulty">${tiers}</div><div class="note" style="margin:-4px 0 10px">Pick your difficulty. It locks in once you study an hour this week.</div>`}
+      ${locked ? '' : `<div class="bs-tiers" title="Pick this boss's difficulty">${tiers}</div><div class="note" style="margin:-4px 0 10px">Pick your difficulty. It locks in once you study an hour against this boss.</div>`}
       <div class="bs-hp" title="Boss health"><i style="width:${hpShow}%"></i><u style="left:${Math.max(0, Math.min(100, 100 - paceFrac * 100))}%" title="Where you should be today"></u><span>${b.win ? 'Defeated' : hp <= 0 ? `Almost dead · ${goalsLeft} ${goalsLeft === 1 ? 'goal' : 'goals'} left` : Math.round(hp) + '% health left'}</span></div>
-      ${b.win ? '' : `<div class="note bs-pace">${ahead >= 0 ? `Ahead of pace by <b>${short(Math.round(ahead))}</b>` : `Behind pace by <b>${short(Math.round(-ahead))}</b>`} · the line shows where you should be today</div>`}
+      ${b.win || info.conceded ? '' : `<div class="note bs-pace">${ahead >= 0 ? `Ahead of pace by <b>${short(Math.round(ahead))}</b>` : `Behind pace by <b>${short(Math.round(-ahead))}</b>`} · the line shows where you should be today</div>`}
       ${row(b.hOk, `Study <b>${short(b.hrs)}</b> of <b>${short(info.target)}</b>`)}
       ${row(b.dOk, `Study 1h+ on <b>${Math.min(b.days, BOSS_DAYS)}</b> of ${BOSS_DAYS} days`)}
       ${c.subs.length ? `<div class="bs-row ${b.sOk ? 'ok' : ''}"><span>${b.sOk ? '✓' : '○'}</span><div>Every subject at least <b>${short(info.need)}</b><div class="gl-chips" style="margin-top:6px">${c.subs.map((x) => { const got = b.ss.get(x.id), ok = got >= info.need; return `<span class="${ok ? 'ok' : 'no'}">${ok ? '✓' : '✗'} ${esc(x.name)}${ok ? '' : ' · ' + short(info.need - got) + ' left'}</span>`; }).join('')}</div></div></div>` : ''}
-      ${b.win ? `<div class="bs-win">Defeated! +${info.reward} points${info.level < BOSS_LVMAX ? ' · level up next week' : ''}</div>${lootLine}${bossMini(c, info) ? '<div class="note">🗡️ A mini boss is waiting for the rest of the week, just below.</div>' : ''}` : `<div class="note">${left} ${left === 1 ? 'day' : 'days'} left${!b.hOk ? ` · about <b>${short(Math.round(perDay))}</b> a day to finish the hours` : ''}</div>`}
-      ${li && c.weeks[lastWs] && addDays(lastWs, 6) >= c.first ? `<div class="note bs-last">Last week: ${li.win ? 'defeated ✓' : `not beaten (${short(bossAt(c, li, addDays(lastWs, 6)).hrs)} of ${short(li.target)}) · level ${info.level}`}</div>` : ''}
+      ${b.win ? `<div class="bs-win">Defeated! +${info.reward} points${info.tier === 'n' ? '' : info.level < BOSS_LVMAX ? ' · a stronger boss starts tomorrow' : ' · the next boss starts tomorrow'}</div>${lootLine}` : info.conceded ? `<div class="note"><b>You accepted defeat.</b> The same boss returns tomorrow as a rematch, one level lower (never below 1, ×1.5 points).</div>` : `<div class="note">${left} ${left === 1 ? 'day' : 'days'} left (until ${fmtShort(info.end)})${!b.hOk ? ` · about <b>${short(Math.round(perDay))}</b> a day to finish the hours` : ''}</div><div class="row tight" style="margin-top:8px"><button class="btn sm" data-action="boss-concede">🏳️ Accept defeat</button></div>`}
+      ${li && li.ws >= c.first ? `<div class="note bs-last">Last boss: ${li.win ? 'defeated ✓' : li.conceded ? 'you accepted defeat' : `time ran out (${short(bossAt(c, li, li.end).hrs)} of ${short(li.target)})`} · now level ${info.level}</div>` : ''}
     </div>`;
   }
   // v120: the Loot card. Boss loot and chain prizes wait here until you use them; the same kind stacks (Song break x2).
@@ -4833,7 +4827,7 @@
           if (mn < mx && [...tot.entries()].some(([id, x]) => x === mn && today2.get(id) >= v.weakMin * 60)) add(`Weak subject${wk2.length ? ` (${wk2.join(', ')})` : ''}`, v.weak, 'earn');
         }
         const ws = weekStart(d);
-        if (v.boss > 0) { const bi = bossInfo(bc, ws); if (bi) { const bw = bossAt(bc, bi, d); if (bw.win && !(d > ws && bossAt(bc, bi, addDays(d, -1)).win)) { add(bi.rematch ? 'Weekly boss defeated (rematch x1.5)' : 'Weekly boss defeated', bi.reward, 'earn'); if (bi.loot.kind === 'pts') add('Boss loot: bonus points', bi.loot.amount, 'earn'); } } }
+        if (v.boss > 0) { const bi = bossOn(bc, d); if (bi && bi.winDay === d) { add(bi.rematch ? 'Boss defeated (rematch x1.5)' : 'Boss defeated', bi.reward, 'earn'); if (bi.loot.kind === 'pts') add('Boss loot: bonus points', bi.loot.amount, 'earn'); } }
         if (v.mini > 0 && v.boss > 0) { const bi = bossInfo(bc, ws), mi = bi && bossMini(bc, bi); if (mi && mi.winDay === d) { add('Mini boss defeated', mi.reward, 'earn'); if (mi.loot.kind === 'pts') add('Mini boss loot: bonus points', mi.loot.amount, 'earn'); } }
         if (finished && parseYmd(d).getDay() === 0 && ws >= start) {
           if (v.perfectWeek > 0 && goal > 0) {
@@ -5459,7 +5453,6 @@
       <div class="stack">
         ${header}
         ${bossCard()}
-        ${miniBossCard()}
         ${goalsCard}
         <div class="grid">
           <div class="stack">${blkCardHtml()}${loanCard}</div>
@@ -5511,7 +5504,7 @@
     if (!since) { data.settings.chainPrizeSince = Date.now(); touch(data.settings); persist(); return; }
     let changed = false;
     rn.events.forEach((e, i) => {
-      if (!isMs(e.k) || e.last || !(e.t >= since)) return;
+      if (!isMs(e.k) || e.last || !(e.t >= since || e.t >= ptWin(ptTodayKey())[0])) return; /* v175: tonight's rounds always count, whatever the start date says */
       const key = `${ptTodayKey()}:${e.k}:${rn.events.slice(0, i).filter((x) => x.k === e.k).length}`; // the date, the round and which time today it was reached
       if (live(data.redemptions).some((x) => x.prizeKey === key)) return;
       const pr = msPickPrize(e.k), bonus = ptv()['msR' + msKey(e.k)] || 0;
@@ -6377,8 +6370,12 @@
       if (t) softDelete(t, `Deleted template "${t.name}"`);
     },
     // --- rewards
-    'mini-tier': (el) => { const c = bossCtx(), info = bossInfo(c, weekStart(c.td)), mi = info && bossMini(c, info); if (!mi) return; if (c.td >= mi.start && bossMiniAt(c, mi, c.td).hrs >= 3600) return; const st = data.settings; st.boss = st.boss || { tiers: {} }; st.boss.tiers = st.boss.tiers || {}; st.boss.tiers[mi.key] = el.dataset.t; touch(st); persist(true); render(); },
-    'boss-tier': (el) => { const c = bossCtx(), info = bossInfo(c, weekStart(c.td)); if (!info || bossAt(c, info, c.td).hrs >= 3600) return; const st = data.settings; st.boss = st.boss || { tiers: {} }; st.boss.tiers = st.boss.tiers || {}; st.boss.tiers[info.ws] = el.dataset.t; touch(st); persist(true); render(); },
+    'boss-concede': () => {
+      const c = bossCtx(), info = bossCur(c); if (!info || info.over || info.legacy) return;
+      choiceModal('Accept defeat?', `<p style="line-height:1.55">You give up on this boss. It counts as a loss: the boss comes back <b>tomorrow</b> as a <b>rematch</b> (×1.5 points), one level lower. You keep nothing from this fight and it cannot be undone.</p>`,
+        [{ label: 'Keep fighting' }, { label: 'Accept defeat', cls: 'primary', fn: () => { const st = data.settings; st.boss = st.boss || { tiers: {} }; st.boss.conceded = Object.assign({}, st.boss.conceded, { [info.ws]: c.td }); touch(st); persist(true); render(); toast('Defeat accepted. A new fight starts tomorrow.'); } }]);
+    },
+    'boss-tier': (el) => { const c = bossCtx(), info = bossCur(c); if (!info || info.over || bossAt(c, info, c.td).hrs >= 3600) return; const st = data.settings; st.boss = st.boss || { tiers: {} }; st.boss.tiers = st.boss.tiers || {}; st.boss.tiers[info.ws] = el.dataset.t; touch(st); persist(true); render(); },
     'loot-sell': (el) => lootSell(el.dataset),
     'loot-use': (el) => el.dataset.ws ? bossUse(el.dataset.ws) : lootUseChain(el.dataset.id),
     'shop-open': () => { ui.page = 'shop'; render(); $('#main').scrollTop = 0; },
@@ -7042,6 +7039,6 @@
     bkInit();
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
     // expose a small hook for automated tests
-    window.__st = { roundsOfDay, stopTimer, msPickPrize, msOdds, restorePrice, restoresToday, restoreFull, famOf, bossRoster: BOSS_ROSTER, bossArt, bossPick, bossRoll, bossCtx, bossInfo, startTimer, rndText, roundNow, APP_VERSION, get data() { return data; }, get hist() { return hist; }, persist, ui, render, computePoints, rewardState, rewardPrice, levelOf, subjectGroups, actualRaw, donutSlices, weekReview, parseQuickEntry, streak, dayStats, isRest, ting, weekStats, mergeData, todayStr, resolvePlan, blockActual, blockTimes, blockStatus, parseQuickLines, activePlanDate, ttDate, anchorMs };
+    window.__st = { roundsOfDay, stopTimer, msPickPrize, msOdds, restorePrice, restoresToday, restoreFull, famOf, bossRoster: BOSS_ROSTER, bossArt, bossPick, bossRoll, bossCtx, bossInfo, bossCur, bossOn, startTimer, rndText, roundNow, APP_VERSION, get data() { return data; }, get hist() { return hist; }, persist, ui, render, computePoints, rewardState, rewardPrice, levelOf, subjectGroups, actualRaw, donutSlices, weekReview, parseQuickEntry, streak, dayStats, isRest, ting, weekStats, mergeData, todayStr, resolvePlan, blockActual, blockTimes, blockStatus, parseQuickLines, activePlanDate, ttDate, anchorMs };
   })();
 })();
