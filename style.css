@@ -1478,3 +1478,8 @@ html:has(body.focus-lock), body.focus-lock, body.focus-lock #main { overflow: hi
 /* v161 Habits on phone */
 @media (max-width: 1060px) { .hb-grid { grid-template-columns: 1fr; } }
 @media (max-width: 760px) { .nav { font-size: 9.5px; letter-spacing: -.01em; } .hb-hm { overflow-x: auto; } .hb-detail, .hb-list { min-width: 0; } }
+
+.nt-item { position: relative; padding-right: 34px; }
+.nt-del { position: absolute; right: 6px; top: 5px; background: none; border: 0; cursor: pointer; font-size: 14px; opacity: .55; padding: 4px; line-height: 1; }
+.nt-del:hover { opacity: 1; }
+.nt-hd { display: inline-flex; align-items: center; gap: 8px; text-transform: none; letter-spacing: 0; }

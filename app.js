@@ -174,6 +174,7 @@
       plans: {},
       templates: [],
       quotes: [],
+      notes: [],
       settings: { dailyGoalMin: 240, dayStart: '05:00', gapCapMin: 120, sound: true, askFocus: true, restPerWeek: 1, blockMode: 'stopwatch', blockTing: true, blockMin: 60, pauseBudget: 10, longPause: 15, updatedAt: t },
       timer: null,
       timerUpdatedAt: 0
@@ -184,7 +185,7 @@
     d = d && typeof d === 'object' ? d : base;
     d.version = 1;
     d.deviceId = d.deviceId || base.deviceId;
-    for (const k of ['topics', 'subjects', 'rewards', 'redemptions', 'pauses', 'pointsLog', 'loans', 'repayments', 'presets', 'sessions', 'templates', 'quotes', 'habits']) if (!Array.isArray(d[k])) d[k] = base[k] || [];
+    for (const k of ['topics', 'subjects', 'rewards', 'redemptions', 'pauses', 'pointsLog', 'loans', 'repayments', 'presets', 'sessions', 'templates', 'quotes', 'habits', 'notes']) if (!Array.isArray(d[k])) d[k] = base[k] || [];
     // v120: chain prizes that were auto-redeemed before the Loot card existed go back into the Loot card, unused
     d.redemptions.forEach((r) => { if (r && r.chainPrize && !r.noPrize && r.pending === undefined && !r.deleted) { r.pending = true; r.lootName = r.lootName || String(r.name || '').replace(/ \(chain prize\)$/, ''); r.updatedAt = Date.now(); } });
     if (!d.plans || typeof d.plans !== 'object' || Array.isArray(d.plans)) d.plans = {};
@@ -268,6 +269,7 @@
     }
     out.templates = mergeById(out.templates, inc.templates);
     out.quotes = mergeById(out.quotes, inc.quotes);
+    out.notes = mergeById(out.notes, inc.notes);
     out.habits = mergeById(out.habits, inc.habits);
     if ((inc.important.titleAt || 0) > (out.important.titleAt || 0)) { out.important.title = inc.important.title; out.important.titleAt = inc.important.titleAt; }
     out.important.items = mergeById(out.important.items, inc.important.items);
@@ -482,7 +484,7 @@
     const text = f.truncated ? await (await fetch(f.raw_url)).text() : f.content;
     try { return JSON.parse(text); } catch { return null; }
   }
-  const syncPayload = (d) => JSON.stringify({ version: 1, topics: d.topics, subjects: d.subjects, rewards: d.rewards, redemptions: d.redemptions, pauses: d.pauses, pointsCfg: d.pointsCfg, pointsLog: d.pointsLog, loans: d.loans, repayments: d.repayments, presets: d.presets, sessions: d.sessions, journal: d.journal, important: d.important, rest: d.rest, checkins: d.checkins, plans: d.plans, templates: d.templates, quotes: d.quotes, habits: d.habits, categories: d.categories, timer: d.timer || null, timerUpdatedAt: d.timerUpdatedAt || 0, settings: d.settings });
+  const syncPayload = (d) => JSON.stringify({ version: 1, topics: d.topics, subjects: d.subjects, rewards: d.rewards, redemptions: d.redemptions, pauses: d.pauses, pointsCfg: d.pointsCfg, pointsLog: d.pointsLog, loans: d.loans, repayments: d.repayments, presets: d.presets, sessions: d.sessions, journal: d.journal, important: d.important, rest: d.rest, checkins: d.checkins, plans: d.plans, templates: d.templates, quotes: d.quotes, notes: d.notes, habits: d.habits, categories: d.categories, timer: d.timer || null, timerUpdatedAt: d.timerUpdatedAt || 0, settings: d.settings });
 
   async function runSync() {
     if (!sync.token) return;
@@ -2695,8 +2697,10 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 177, APP_DATE = '18 Dec 2026';
+  const APP_VERSION = 179, APP_DATE = '18 Dec 2026';
   const CHANGELOG = [
+    [179, '20 Dec', 'Tapping the small timer box (the red Paused / Running box) now also scrolls the page up to the timer, not just to the Today page.'],
+    [178, '20 Dec', 'Notes from your sessions: a ＋ Add button to write a note for a topic, and a 🗑 button on every note to delete it (deleting a session note clears only its comment; the session stays).'],
     [177, '19 Dec', 'Boss rework. The mini boss is gone (mini bosses you already won keep their points and loot). The boss is no longer tied to Monday to Sunday: it lasts 7 days from any start day, and the next one starts the day after the last is beaten, given up or runs out of time. New Accept defeat button: it counts as a loss, so the boss returns the next day as a rematch one level lower. Bosses up to the week of 14 Dec are unchanged.'],
     [176, '18 Dec', 'Held out till 8 am: the sleep must now start between 8 and 9 am (before: up to 2 pm), with no sleep between 12 am and 8 am. Earlier days keep the old window. You can change the closing time in Points settings.'],
     [175, '18 Dec', 'Chain loot: this night\'s milestone rounds are always paid, even if the loot start date on this device is later. (If loot still does not appear, send a screenshot of Settings > About.)'],
@@ -3262,10 +3266,13 @@
   // comments you wrote on sessions of a topic, newest first (shown on the topic rows and the timetable blocks)
   function topicNotes(name) {
     const k = (name || '').trim().toLowerCase(); if (!k) return [];
-    return live(data.sessions).map((x, i) => ({ x, i })).filter(({ x }) => x.topic && x.topic.trim().toLowerCase() === k && (x.comment || '').trim())
-      .sort((a, b) => (a.x.date < b.x.date ? 1 : a.x.date > b.x.date ? -1 : b.i - a.i)).map(({ x }) => ({ date: x.date, text: x.comment.trim() }));
+    const fromSessions = live(data.sessions).map((x, i) => ({ x, i })).filter(({ x }) => x.topic && x.topic.trim().toLowerCase() === k && (x.comment || '').trim())
+      .map(({ x, i }) => ({ i, date: x.date, text: x.comment.trim(), kind: 's', id: x.id }));
+    const own = live(data.notes).map((n, i) => ({ n, i })).filter(({ n }) => (n.topic || '').trim().toLowerCase() === k && (n.text || '').trim())
+      .map(({ n, i }) => ({ i: 1e9 + i, date: n.date, text: n.text.trim(), kind: 'n', id: n.id }));
+    return fromSessions.concat(own).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.i - a.i));
   }
-  const notesList = (ns) => `<div class="nt-list">${ns.map((n) => `<div class="nt-item">${linkify(n.text)}<em>${fmtShort(n.date)}</em></div>`).join('')}</div>`;
+  const notesList = (ns) => `<div class="nt-list">${ns.map((n) => `<div class="nt-item"><button class="nt-del" data-action="nt-del" data-kind="${n.kind}" data-id="${esc(n.id)}" title="Delete this note" aria-label="Delete this note">🗑</button>${linkify(n.text)}<em>${fmtShort(n.date)}</em></div>`).join('')}</div>`;
   // latest note + "show all" under a topic row; key tells which row is open
   function topicNotesHtml(name, key) {
     const ns = topicNotes(name); if (!ns.length) return '';
@@ -3528,7 +3535,9 @@
 
   // ---------- block sheet (tap a block on the timeline) ----------
   const DUR_PRESETS = [[15, '15m'], [30, '30m'], [60, '1h'], [120, '2h']];
+  let sheetCtx = null;
   function blockSheet(date, id) {
+    sheetCtx = { date, id };
     const plan = resolvePlan(date), b = plan.blocks.find((x) => x.id === id); if (!b) return;
     const st = blockStatus(date, b, plan), dur = blockDur(b), active = date === activePlanDate();
     const act = st.act ? ` · did ${short(st.act)}` : '';
@@ -3549,7 +3558,7 @@
           <div class="bsh-row"><span class="bs-l">Start</span><div class="bs-st">${[-30, -5].map((m) => `<button class="bs-b" data-action="bs-shift" data-id="${id}" data-m="${m}">−${Math.abs(m)}</button>`).join('')}<b>${b.start}</b>${[5, 30].map((m) => `<button class="bs-b" data-action="bs-shift" data-id="${id}" data-m="${m}">+${m}</button>`).join('')}</div></div>
           <div class="bsh-row"><span class="bs-l">Length</span><div class="bs-st">${[-30, -5].map((m) => `<button class="bs-b" data-action="bs-grow" data-id="${id}" data-m="${m}">−${Math.abs(m)}</button>`).join('')}<b>${fmtDur(dur)}</b>${[5, 30].map((m) => `<button class="bs-b" data-action="bs-grow" data-id="${id}" data-m="${m}">+${m}</button>`).join('')}</div></div>
           <div class="bs-pre">${DUR_PRESETS.map(([m, l]) => `<button class="dchip ${dur === m ? 'on' : ''}" data-action="bs-dur" data-id="${id}" data-m="${m}">${l}</button>`).join('')}</div>
-          ${(() => { const ns = b.topic ? topicNotes(b.topic) : []; return ns.length ? `<div class="bs-nh">💬 Notes from your sessions <small>${ns.length} · newest first</small></div><div class="bs-notes">${notesList(ns)}</div>` : ''; })()}
+          ${(() => { if (!b.topic || ['break', 'sleep'].includes(skind(b))) return ''; const ns = topicNotes(b.topic); return `<div class="bs-nh">💬 Notes from your sessions <span class="nt-hd"><small>${ns.length ? ns.length + ' · newest first' : 'none yet'}</small><button class="btn sm" data-action="nt-add" data-topic="${esc(b.topic)}">＋ Add</button></span></div>${ns.length ? `<div class="bs-notes">${notesList(ns)}</div>` : ''}`; })()}
           ${st.act > 0 || st.key === 'skipped' ? '' : '<p class="note" style="margin-bottom:10px">Start it to track the time. Once you have studied some of it you can mark it done.</p>'}
           <div class="foot wrap">${btn.join('')}<button class="btn" data-action="modal-close">Close</button></div>
         </div>
@@ -6525,6 +6534,17 @@
       ui.lib.sel.forEach((id) => { const t = data.topics.find((x) => x.id === id); if (t) { if (target) t.subjectId = target; else delete t.subjectId; touch(t); n++; } });
       ui.lib.sel = []; persist(true); render(); toast(`Moved ${n} ${n === 1 ? 'topic' : 'topics'}`);
     },
+    'nt-add': (el) => {
+      const topic = el.dataset.topic, sc = el.closest('.modal') ? sheetCtx : null;
+      openModal('Add a note', `<p class="note" style="margin-bottom:8px">For <b>${esc(topic)}</b></p><div class="field"><label>Note</label><textarea id="nt-text" style="min-height:90px" placeholder="What do you want to remember?"></textarea></div><div class="field"><label>Date</label><input type="date" id="nt-date" value="${todayStr()}"></div>`,
+        () => { const text = $('#nt-text').value.trim(), date = $('#nt-date').value || todayStr(); if (!text) { toast('Write the note first'); return false; } data.notes.push(touch({ id: uid(), topic, date, text })); persist(true); render(); if (sc) setTimeout(() => blockSheet(sc.date, sc.id), 0); toast('Note added'); });
+    },
+    'nt-del': (el) => {
+      const kind = el.dataset.kind, id = el.dataset.id, sc = el.closest('.modal') ? sheetCtx : null;
+      choiceModal('Delete this note?', '<p style="line-height:1.55">The note is removed. Study sessions and their time stay as they are.</p>', [{ label: 'Keep it' }, { label: 'Delete', cls: 'primary', fn: () => {
+        if (kind === 'n') { const n = data.notes.find((x) => x.id === id); if (n) { n.deleted = true; touch(n); } } else { const x = data.sessions.find((q) => q.id === id); if (x) { x.comment = ''; touch(x); } }
+        persist(true); render(); if (sc) setTimeout(() => blockSheet(sc.date, sc.id), 0); toast('Note deleted'); } }]);
+    },
     'nt-toggle': (el) => { const k = el.dataset.k; ui.nt[k] = !ui.nt[k]; render(); },
     'ib-toggle': () => { ui.ib.open = !ui.ib.open; try { localStorage.setItem('st-ib-open', ui.ib.open ? '1' : '0'); } catch (e) { /* ignore */ } render(); },
     'ib-add': (el) => { const it = data.important.items.find((x) => x.id === el.dataset.id); if (it) addBlock(ttDate(), { topic: it.text, priority: it.prio || 'medium' }); },
@@ -6944,7 +6964,7 @@
   document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target && e.target.classList && e.target.classList.contains('mind-ta')) { e.preventDefault(); mindSave(); } });
   document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target && e.target.id === 'ott-new') { e.preventDefault(); actions['ott-add'](); } });
   document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target && e.target.id === 'f-topic' && !e.isComposing) { e.preventDefault(); actions.start(); } });
-  document.addEventListener('click', (e) => { if (e.target.closest('#mini')) { ui.page = 'today'; render(); } });
+  document.addEventListener('click', (e) => { if (e.target.closest('#mini')) { ui.page = 'today'; render(); setTimeout(() => { const c = $('#clock'), card = c && (c.closest('.card') || c); if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 60); } });
   document.addEventListener('input', (e) => { const f = binds[e.target.dataset && e.target.dataset.bind]; if (f) f(e.target); });
   document.addEventListener('change', (e) => { const f = changes[e.target.dataset && e.target.dataset.change]; if (f) f(e.target); });
 
