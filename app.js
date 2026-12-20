@@ -1900,7 +1900,7 @@
           ${summaryCard(d)}
           <div class="card">
             <h2>Journal <button class="linkbtn" data-action="nav" data-page="journal">All entries →</button></h2>
-            ${jrLocked() && d !== todayStr() ? '<div class="jr-lockline">🔒 <span>Journal is locked</span> <button class="btn sm primary" data-action="jr-unlock">Unlock</button></div>' : `${rtEditor('journal-ed', rtOf(data.journal[d]), 'journal-rt', 'How did the day go? What clicked, what to revisit…', 130)}
+            ${jrLocked() && d !== todayStr() ? '<div class="jr-lockline">🔒 <span>Journal is locked</span> <button class="btn sm primary" data-action="jr-unlock">Unlock</button></div>' : `${rtEditor('journal-ed', rtOf(data.journal[d]), 'journal-rt', 'How did the day go? What clicked, what to revisit…', 130, d)}
             <p class="note" style="margin-top:8px">Saved automatically. Every day's entry is kept on the <b>Journal</b> page.</p>`}
           </div>
           ${checkinCard(d)}
@@ -2720,8 +2720,9 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 183, APP_DATE = '18 Dec 2026';
+  const APP_VERSION = 184, APP_DATE = '18 Dec 2026';
   const CHANGELOG = [
+    [184, '20 Dec', 'The 🌙 Close the day button is smarter: the start log now opens with an overview of the day. How much you studied against your goal, first start and last end, your top topics, how many breaks you took and how long (with a "too many breaks" check), time paused, and a one-line verdict. It follows Night mode (8 am to 8 am) and the date of the entry you are writing.'],
     [183, '20 Dec', 'Fix: Summary, Night view skipped a night when you stepped back from today (it jumped from 20 to 21 Dec straight to the night ending 19 Dec, hiding 19 to 20 Dec). Every date now shows one night, with none skipped.'],
     [182, '20 Dec', 'Deadline counters. A ⏳ strip at the top of the Today page shows your nearest deadline (amber under 30 days, red under 7). The Rewards page has a Deadlines card to add, edit and delete them, each with an optional study target that shows the hours a day you still need. Days change at 8 am in Night mode.'],
     [181, '20 Dec', 'New 🌙 button in the journal toolbar: Close the day. It types a start log (pre-filled with the topics you started today and when) and a three-part forgiveness (what happened, what made starting hard, what I will do differently tomorrow). Tapping it again jumps to the start log instead of adding a second copy.'],
@@ -3957,9 +3958,9 @@
   const rtOf = (j) => (j && j.html) ? rtClean(j.html) : rtFromText(j && j.text);
   const RT_BTNS = [['bold', '<b>B</b>', 'Bold (Ctrl+B)'], ['italic', '<i>I</i>', 'Italic (Ctrl+I)'], ['underline', '<u>U</u>', 'Underline (Ctrl+U)'], ['mark', '<span class="rt-hl">A</span>', 'Highlight'],
     ['h3', 'H', 'Heading'], ['h4', 'h', 'Sub-heading'], ['ul', '•', 'Bullet list'], ['ol', '1.', 'Numbered list'], ['hr', '―', 'Divider line'], ['time', '🕒', 'Insert the current time where the cursor is'], ['close', '🌙', 'Close the day: start log and forgiveness']];
-  function rtEditor(id, html, bind, ph, minH) {
+  function rtEditor(id, html, bind, ph, minH, date) {
     return `<div class="rt"><div class="rt-bar" role="toolbar" aria-label="Formatting">${RT_BTNS.map(([c, l, t]) => `<button type="button" class="rt-b" data-action="rt-cmd" data-cmd="${c}" title="${esc(t)}" aria-label="${esc(t)}">${l}</button>`).join('')}</div>
-      <div class="rt-ed ${html ? '' : 'empty'}" ${id ? `id="${id}"` : ''} contenteditable="true" role="textbox" aria-multiline="true" ${bind ? `data-bind="${bind}"` : ''} data-ph="${esc(ph || '')}" style="min-height:${minH || 130}px">${html || ''}</div></div>`;
+      <div class="rt-ed ${html ? '' : 'empty'}" ${id ? `id="${id}"` : ''} contenteditable="true" role="textbox" aria-multiline="true" ${bind ? `data-bind="${bind}"` : ''} ${date ? `data-date="${date}"` : ''} data-ph="${esc(ph || '')}" style="min-height:${minH || 130}px">${html || ''}</div></div>`;
   }
   const rtEmpty = (ed) => !ed.textContent.trim() && !ed.querySelector('hr,li');
   function rtCmd(cmd, bar) {
@@ -3970,10 +3971,24 @@
     else if (cmd === 'time') { const t = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }); document.execCommand('insertText', false, t + ' '); }
     else if (cmd === 'close') {
       if (/start log/i.test(ed.textContent)) { const h = [...ed.querySelectorAll('h3,h4,b,div')].find((n) => /start log/i.test(n.textContent) && n.textContent.length < 40); if (h) h.scrollIntoView({ block: 'center', behavior: 'smooth' }); toast('The start log is already in this entry'); return; }
-      const hm = (ms) => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }), td = todayStr();
-      const began = live(data.sessions).filter((x) => x.date === td && kindOf(x.type) === 'study' && x.topic).sort((a, b) => a.start - b.start), seen = new Set(), parts = [];
-      began.forEach((x) => { const k = x.topic.trim().toLowerCase(); if (!seen.has(k)) { seen.add(k); parts.push(`${hm(x.start)} ${esc(x.topic.trim())}`); } });
-      const html = `<h3>Start log</h3><div>What I began today, however small: ${parts.length ? parts.join(', ') + '. ' : ''}<br></div><h3>Forgiveness (only if I delayed)</h3><div>What happened: <br></div><div>What made starting hard: <br></div><div>What I will do differently tomorrow: <br></div><div><br></div>`;
+      const hm = (ms) => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }), jd = ed.dataset.date || todayStr();
+      const w = nightOn() ? ptWin(jd) : null, all = w ? live(data.sessions).filter((x) => x.start >= w[0] && x.start < w[1]) : sessionsOn(jd);
+      const study = all.filter((x) => skind(x) === 'study').sort((a, b) => a.start - b.start), brk = all.filter((x) => skind(x) === 'break');
+      const sSec = study.reduce((n, x) => n + x.seconds, 0), bSec = brk.reduce((n, x) => n + x.seconds, 0), goal = goalSecOn(jd), gp = goal ? Math.round(sSec / goal * 100) : 0;
+      const ratio = sSec ? bSec / sSec : 0, longest = brk.reduce((m, x) => Math.max(m, x.seconds), 0), paused = study.reduce((n, x) => n + (x.pausedSec || 0), 0), emer = brk.filter((x) => x.emergency).length;
+      const byTopic = new Map(); study.forEach((x) => { const k = (x.topic || '').trim() || 'No topic'; byTopic.set(k, (byTopic.get(k) || 0) + x.seconds); });
+      const top = [...byTopic.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, v]) => `${esc(k)} ${short(v)}`).join(', ');
+      const heavy = ratio > 0.35 || brk.length > 8, mid = ratio > 0.25;
+      const brkWord = !brk.length ? 'no breaks logged' : heavy ? 'too many breaks' : mid ? 'a little break-heavy' : 'breaks under control';
+      const verdict = !sSec ? 'No study logged yet, so this is a day to forgive, not to judge.' : gp >= 100 && !mid ? 'Strong day: goal beaten and breaks kept light.' : gp >= 100 ? `Goal beaten, but breaks were heavy (${Math.round(ratio * 100)}% of study time).` : gp >= 60 ? `Decent day: ${gp}% of the goal, ${brkWord}.` : `Light day: ${gp}% of the goal, ${brkWord}.`;
+      const lines = [];
+      if (sSec) lines.push(`Studied <b>${short(sSec)}</b>${goal ? ` of a ${short(goal)} goal (${gp}%)` : ''}${byTopic.size ? ` across ${byTopic.size} ${byTopic.size === 1 ? 'topic' : 'topics'}` : ''}. First start ${hm(study[0].start)}, last end ${hm(study[study.length - 1].start + study[study.length - 1].seconds * 1000)}.`);
+      if (top && byTopic.size > 1) lines.push(`Most time: ${top}.`);
+      if (brk.length) lines.push(`Breaks: <b>${brk.length}</b> totalling ${short(bSec)} (${Math.round(ratio * 100)}% of study time), longest ${short(longest)}${emer ? `, ${emer} emergency` : ''}.`); else if (sSec) lines.push('Breaks: none logged.');
+      if (paused >= 300) lines.push(`Paused for ${short(paused)} in total.`);
+      const seen = new Set(), parts = [];
+      study.forEach((x) => { const k = (x.topic || '').trim().toLowerCase(); if (k && !seen.has(k)) { seen.add(k); parts.push(`${hm(x.start)} ${esc(x.topic.trim())}`); } });
+      const html = `<h3>Start log</h3><div>${lines.map((l) => l + '<br>').join('')}<b>${verdict}</b><br></div><div>What I began today, however small: ${parts.length ? parts.join(', ') + '. ' : ''}<br></div><h3>Forgiveness (only if I delayed)</h3><div>What happened: <br></div><div>What made starting hard: <br></div><div>What I will do differently tomorrow: <br></div><div><br></div>`;
       document.execCommand('insertHTML', false, html);
       toast('Close the notebook. The past has had its hearing.');
     }
@@ -4300,7 +4315,7 @@
     const isNew = !date, d = date || todayStr();
     openModal(isNew ? 'New journal entry' : 'Journal · ' + fmtLong(d), `
       <div class="field"><label>Date</label><input type="date" id="j-date" value="${d}" ${isNew ? '' : 'disabled'}></div>
-      <div class="field"><label>Entry</label>${rtEditor('j-text', rtOf(data.journal[d]), '', 'How did the day go? What clicked, what to revisit…', 230)}</div>
+      <div class="field"><label>Entry</label>${rtEditor('j-text', rtOf(data.journal[d]), '', 'How did the day go? What clicked, what to revisit…', 230, d)}</div>
       ${!isNew ? `<button class="btn danger sm" data-action="jr-del" data-date="${d}">Delete this entry</button>` : ''}`,
     () => {
       const dd = $('#j-date').value, text = rtText(rtClean($('#j-text').innerHTML));
