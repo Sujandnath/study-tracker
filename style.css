@@ -1483,3 +1483,14 @@ html:has(body.focus-lock), body.focus-lock, body.focus-lock #main { overflow: hi
 .nt-del { position: absolute; right: 6px; top: 5px; background: none; border: 0; cursor: pointer; font-size: 14px; opacity: .55; padding: 4px; line-height: 1; }
 .nt-del:hover { opacity: 1; }
 .nt-hd { display: inline-flex; align-items: center; gap: 8px; text-transform: none; letter-spacing: 0; }
+
+.dl-strip { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; margin: 0 0 14px; padding: 10px 14px; border-radius: 12px; border: 1px solid #bfdbfe; background: #eff6ff; color: #1e3a8a; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.dl-strip em { font-style: normal; font-size: 12px; opacity: .75; white-space: nowrap; }
+.dl-strip.amber { background: #fffbeb; border-color: #fde68a; color: #92400e; }
+.dl-strip.red { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
+.dl-row { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid #e2e8f0; }
+.dl-row:first-of-type { border-top: 0; }
+.dl-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.dl-main small { color: #64748b; }
+.dl-left { font-weight: 700; font-size: 13px; white-space: nowrap; color: #1d4ed8; }
+.dl-row.amber .dl-left { color: #b45309; } .dl-row.red .dl-left { color: #b91c1c; } .dl-row.past { opacity: .55; } .dl-row.past .dl-left { color: #64748b; }

@@ -175,6 +175,7 @@
       templates: [],
       quotes: [],
       notes: [],
+      deadlines: [],
       settings: { dailyGoalMin: 240, dayStart: '05:00', gapCapMin: 120, sound: true, askFocus: true, restPerWeek: 1, blockMode: 'stopwatch', blockTing: true, blockMin: 60, pauseBudget: 10, longPause: 15, updatedAt: t },
       timer: null,
       timerUpdatedAt: 0
@@ -185,7 +186,7 @@
     d = d && typeof d === 'object' ? d : base;
     d.version = 1;
     d.deviceId = d.deviceId || base.deviceId;
-    for (const k of ['topics', 'subjects', 'rewards', 'redemptions', 'pauses', 'pointsLog', 'loans', 'repayments', 'presets', 'sessions', 'templates', 'quotes', 'habits', 'notes']) if (!Array.isArray(d[k])) d[k] = base[k] || [];
+    for (const k of ['topics', 'subjects', 'rewards', 'redemptions', 'pauses', 'pointsLog', 'loans', 'repayments', 'presets', 'sessions', 'templates', 'quotes', 'habits', 'notes', 'deadlines']) if (!Array.isArray(d[k])) d[k] = base[k] || [];
     // v120: chain prizes that were auto-redeemed before the Loot card existed go back into the Loot card, unused
     d.redemptions.forEach((r) => { if (r && r.chainPrize && !r.noPrize && r.pending === undefined && !r.deleted) { r.pending = true; r.lootName = r.lootName || String(r.name || '').replace(/ \(chain prize\)$/, ''); r.updatedAt = Date.now(); } });
     if (!d.plans || typeof d.plans !== 'object' || Array.isArray(d.plans)) d.plans = {};
@@ -270,6 +271,7 @@
     out.templates = mergeById(out.templates, inc.templates);
     out.quotes = mergeById(out.quotes, inc.quotes);
     out.notes = mergeById(out.notes, inc.notes);
+    out.deadlines = mergeById(out.deadlines, inc.deadlines);
     out.habits = mergeById(out.habits, inc.habits);
     if ((inc.important.titleAt || 0) > (out.important.titleAt || 0)) { out.important.title = inc.important.title; out.important.titleAt = inc.important.titleAt; }
     out.important.items = mergeById(out.important.items, inc.important.items);
@@ -484,7 +486,7 @@
     const text = f.truncated ? await (await fetch(f.raw_url)).text() : f.content;
     try { return JSON.parse(text); } catch { return null; }
   }
-  const syncPayload = (d) => JSON.stringify({ version: 1, topics: d.topics, subjects: d.subjects, rewards: d.rewards, redemptions: d.redemptions, pauses: d.pauses, pointsCfg: d.pointsCfg, pointsLog: d.pointsLog, loans: d.loans, repayments: d.repayments, presets: d.presets, sessions: d.sessions, journal: d.journal, important: d.important, rest: d.rest, checkins: d.checkins, plans: d.plans, templates: d.templates, quotes: d.quotes, notes: d.notes, habits: d.habits, categories: d.categories, timer: d.timer || null, timerUpdatedAt: d.timerUpdatedAt || 0, settings: d.settings });
+  const syncPayload = (d) => JSON.stringify({ version: 1, topics: d.topics, subjects: d.subjects, rewards: d.rewards, redemptions: d.redemptions, pauses: d.pauses, pointsCfg: d.pointsCfg, pointsLog: d.pointsLog, loans: d.loans, repayments: d.repayments, presets: d.presets, sessions: d.sessions, journal: d.journal, important: d.important, rest: d.rest, checkins: d.checkins, plans: d.plans, templates: d.templates, quotes: d.quotes, notes: d.notes, deadlines: d.deadlines, habits: d.habits, categories: d.categories, timer: d.timer || null, timerUpdatedAt: d.timerUpdatedAt || 0, settings: d.settings });
 
   async function runSync() {
     if (!sync.token) return;
@@ -596,7 +598,7 @@
       mode: spec.mode, targetSec: spec.mode === 'countdown' ? Math.round(spec.minutes * 60) : 0,
       accumulatedMs: 0, startedAt: Date.now(), startWall: Date.now(), comment: '', alerted: false,
       blockId: spec.blockId || null, planDate: spec.planDate || null, planSec: spec.mode === 'stopwatch' ? Math.round(spec.planSec || 0) : 0,
-      roundBreak: !!spec.roundBreak, emergency: !!spec.emergency, active: !!spec.active, ...(spec.justTen ? { justTen: true } : {}), ...(spec.subjectId ? { subjectId: spec.subjectId } : {})
+      roundBreak: !!spec.roundBreak, emergency: !!spec.emergency, active: !!spec.active, ...(spec.justTen ? { justTen: true, tenSec: 300 } : {}), ...(spec.subjectId ? { subjectId: spec.subjectId } : {})
     };
     if (spec === ui.form) { ui.form.subjectId = ''; ui.form.subjOpen = false; }
     data.timerUpdatedAt = Date.now();
@@ -659,7 +661,7 @@
     if (!save) t.pausedAt = null;
     const secs = Math.round(elapsedMs(t) / 1000);
     let ask = null;
-    if (save && !quiet && t.blockId && secs >= 60 && !(t.justTen && secs < 600)) { // stopped early on a timetable block: was the topic finished?
+    if (save && !quiet && t.blockId && secs >= 60 && !(t.justTen && secs < (t.tenSec || 600))) { // stopped early on a timetable block: was the topic finished?
       const pl = resolvePlan(t.planDate), bb = pl.blocks.find((x) => x.id === t.blockId);
       if (bb && skind(bb) === 'study' && !pl.skipped.includes(bb.id) && !(pl.completed || []).includes(bb.id)) {
         const prior = live(data.sessions).filter((x) => x.planDate === t.planDate && x.blockId === t.blockId).reduce((n, x) => n + x.seconds, 0);
@@ -682,7 +684,7 @@
         id: sid, date: sessionDate(t.type, t.startWall, secs), start: t.startWall, seconds: secs,
         topic: name, type: t.type, priority: t.priority, comment: (t.comment || '').trim(),
         pausedSec: t.pauseSec || 0, pauses: t.pauseN || 0,
-        ...(t.lastRound ? { lastRound: true } : {}), ...(t.emergency ? { emergency: true } : {}), ...(t.active ? { active: true } : {}), ...(t.justTen ? { justTen: true } : {}), ...(t.skipBrk ? { skipBrk: true } : {}), ...(t.emBefore ? { emBefore: true } : {}), ...(t.earlyBrk ? { earlyBrk: true } : {}),
+        ...(t.lastRound ? { lastRound: true } : {}), ...(t.emergency ? { emergency: true } : {}), ...(t.active ? { active: true } : {}), ...(t.justTen ? { justTen: true, tenSec: t.tenSec || 600 } : {}), ...(t.skipBrk ? { skipBrk: true } : {}), ...(t.emBefore ? { emBefore: true } : {}), ...(t.earlyBrk ? { earlyBrk: true } : {}),
         ...(t.blockId ? { blockId: t.blockId, planDate: t.planDate } : {})
       }));
       ensureTopic(t.topic, t.type, t.priority, t.subjectId);
@@ -690,7 +692,7 @@
       if (!quiet) toast(`Saved ${short(secs)} of ${name}`, restore);
       const after = () => {
         const stu = kindOf(t.type) === 'study';
-        if (!quiet && secs >= 60 && stu && !(t.justTen && secs < 600) && (data.settings.askFocus !== false || prec)) setTimeout(() => finishCard(sid, prec && prec.id, restore), 0);
+        if (!quiet && secs >= 60 && stu && !(t.justTen && secs < (t.tenSec || 600)) && (data.settings.askFocus !== false || prec)) setTimeout(() => finishCard(sid, prec && prec.id, restore), 0);
         else if (!quiet && stu) setTimeout(() => { if (!data.timer && !$('#modal-root').innerHTML && roundNow().acc >= ROUND_SEC) roundDialog(null); }, 0);
       };
       if (ask) setTimeout(() => completePrompt(ask.date, ask.b, ask.total, ask.dur, after), 0); else after();
@@ -730,7 +732,7 @@
 
   // A soft bell: a few sine partials with a quick attack and a long, quiet decay.
   // v110: every sound has its own switch (Settings > Sounds); 'sound' stays as the master switch
-  const SOUNDS = [['timerEnd', 'A countdown timer ends', 'Time is up for a countdown you started'], ['blockTime', 'A timetable block reaches its planned time', 'A stopwatch block hits the end of its slot'], ['roundDone', 'A round is completed', 'Each finished hour of the chain'], ['breakOffer', 'The break offer opens', 'When a round is done and it asks how you want to break'], ['chainWarn', '3 minutes left to keep the chain', 'Warning while you are on a break'], ['breakEnd', 'A break ends', 'Break or emergency break countdown finished, time to come back'], ['tenMin', 'Just 10 minutes reached', 'The no-pressure start hits 10 minutes'], ['pauseLong', 'A pause has lasted too long', 'The long pause reminder']];
+  const SOUNDS = [['timerEnd', 'A countdown timer ends', 'Time is up for a countdown you started'], ['blockTime', 'A timetable block reaches its planned time', 'A stopwatch block hits the end of its slot'], ['roundDone', 'A round is completed', 'Each finished hour of the chain'], ['breakOffer', 'The break offer opens', 'When a round is done and it asks how you want to break'], ['chainWarn', '3 minutes left to keep the chain', 'Warning while you are on a break'], ['breakEnd', 'A break ends', 'Break or emergency break countdown finished, time to come back'], ['tenMin', 'Just 5 minutes reached', 'The no-pressure start hits 5 minutes'], ['pauseLong', 'A pause has lasted too long', 'The long pause reminder']];
   const soundFlag = (k) => (k === 'blockTime' ? data.settings.blockTing !== false : !(data.settings.sounds && data.settings.sounds[k] === false));
   const soundOn = (k) => data.settings.sound !== false && soundFlag(k);
   let audioCtx = null;
@@ -922,7 +924,7 @@
     const shown = t.mode === 'countdown' ? Math.max(0, t.targetSec - el) : el;
     if (t.justTen && isStudyTimer(t)) {
       const tp = $('#tenpill'); if (tp) tp.textContent = tenText(t);
-      if (el >= 600 && !t.tenDone && t.startedAt) { t.tenDone = true; persist(true); if (soundOn('tenMin')) ting(); toast(`10 minutes in. Keep going, or stop whenever you like${ptv().tenMin ? ` (+${ptv().tenMin} points)` : ''}`); if (tp) tp.classList.add('done'); }
+      if (el >= (t.tenSec || 600) && !t.tenDone && t.startedAt) { t.tenDone = true; persist(true); if (soundOn('tenMin')) ting(); toast(`${(t.tenSec || 600) / 60} minutes in. Keep going, or stop whenever you like${ptv().tenMin ? ` (+${ptv().tenMin} points)` : ''}`); if (tp) tp.classList.add('done'); }
     }
     const over = t.mode === 'countdown' && el >= t.targetSec;
     const pOver = t.mode === 'stopwatch' && t.planSec > 0 && el >= t.planSec;
@@ -1523,7 +1525,7 @@
   }
   function summaryCard(d0) {
     const sm = ui.sum = ui.sum || { tab: 'type', period: nightOn() ? 'shift' : 'day' };
-    const d = sm.period === 'shift' && d0 === todayStr() && new Date().getHours() >= SHIFT_H ? addDays(d0, 1) : d0; // the night view moves on at 8 am, when the new night starts
+    const d = sm.period === 'shift' && new Date().getHours() >= SHIFT_H ? addDays(d0, 1) : d0; // v183: after 8 am every date shows the night that STARTS on it (before 8 am: the night that ends on it), so stepping back day by day never skips a night
     if (!SUM_TABS.some(([k]) => k === sm.tab)) sm.tab = 'type';
     const [a, b] = sumRange(d, sm.period), sd = sumDataP(d, sm.period), dl = sm.period === 'day' || sm.period === 'shift', today = todayStr(), isToday = d0 === today;
     const tab = sm.tab, goal = data.settings.dailyGoalMin * 60;
@@ -1844,6 +1846,26 @@
         <div class="qr-t"><q>${esc(q.text)}</q>${q.author ? `<small>${esc(q.author)}</small>` : ''}</div>
         <div class="qr-b"><button class="btn sm star-btn ${q.starred ? 'on' : ''}" data-action="q-star" data-id="${q.id}" title="${q.starred ? 'Remove the star' : 'Star: keep at the top of the list'}" aria-label="${q.starred ? 'Unstar' : 'Star'} this quote">${q.starred ? '★' : '☆'}</button><button class="btn sm ${q.pinned ? 'primary' : ''}" data-action="q-pin" data-id="${q.id}">${q.pinned ? '📌 Pinned' : '📌 Pin'}</button><button class="btn sm" data-action="jr-qedit" data-id="${q.id}">Edit</button><button class="btn sm danger" data-action="jr-qdel" data-id="${q.id}">Delete</button></div></div>`).join('') : '<div class="empty"><b>No quotes yet</b>Add one with the button above.</div>'}</div>`;
   }
+  // v182: deadline counters. Days left count from the app's own "today" (8 am to 8 am in Night mode). A study target (optional) is worked out from the study done since the deadline was added.
+  const dlList = () => live(data.deadlines).slice().sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  function dlInfo(x) {
+    const td = ptTodayKey(), left = daysBetween(td, x.date) - 1;
+    let need = null, done = 0;
+    if (x.hours > 0) { done = live(data.sessions).filter((q) => kindOf(q.type) === 'study' && q.date >= (x.from || td) && q.date <= td).reduce((a, q) => a + q.seconds, 0) / 3600; const rem = Math.max(0, x.hours - done); need = left >= 0 ? { rem, perDay: rem / (left + 1) } : { rem, perDay: 0 }; }
+    return { left, tone: left < 0 ? 'past' : left < 7 ? 'red' : left < 30 ? 'amber' : 'ok', need, done };
+  }
+  const dlWhen = (i) => (i.left < 0 ? `passed ${-i.left} ${-i.left === 1 ? 'day' : 'days'} ago` : i.left === 0 ? 'today!' : i.left === 1 ? 'tomorrow' : `${i.left} days left`);
+  const dlNeed = (i) => (i.need ? (i.need.rem <= 0 ? ' · target reached ✓' : i.left >= 0 ? ` · ~${i.need.perDay.toFixed(1)}h a day to reach the target` : '') : '');
+  function deadlineStrip() {
+    const up = dlList().filter((x) => x.date >= ptTodayKey()); if (!up.length) return '';
+    const x = up[0], i = dlInfo(x);
+    return `<button class="dl-strip ${i.tone}" data-action="nav" data-page="rewards" title="All deadlines"><span>⏳ <b>${esc(x.name)}</b> · ${dlWhen(i)}${i.need && i.need.rem > 0 && i.left >= 0 ? ` · ~${i.need.perDay.toFixed(1)}h a day needed` : ''}</span>${up.length > 1 ? `<em>+${up.length - 1} more</em>` : ''}</button>`;
+  }
+  function deadlinesCard() {
+    const ls = dlList();
+    return `<div class="card"><h2>⏳ Deadlines <button class="btn sm primary" data-action="dl-edit">+ Add</button></h2>
+      ${ls.length ? ls.map((x) => { const i = dlInfo(x); return `<div class="dl-row ${i.tone}"><div class="dl-main"><b>${esc(x.name)}</b><small>${fmtShort(x.date)}${i.need ? ` · ${short(Math.round(i.done * 3600))} of ${x.hours}h studied${i.need.rem > 0 && i.left >= 0 ? ` · ~${i.need.perDay.toFixed(1)}h a day to go` : i.need.rem <= 0 ? ' · target reached ✓' : ''}` : ''}</small></div><div class="dl-left">${dlWhen(i)}</div><button class="btn sm" data-action="dl-edit" data-id="${x.id}" aria-label="Edit">✎</button><button class="btn sm" data-action="dl-del" data-id="${x.id}" aria-label="Delete">🗑</button></div>`; }).join('') : '<p class="note">Add an exam or any date you are counting down to. The nearest one shows at the top of the Today page.</p>'}</div>`;
+  }
   function pageToday() {
     const d = ui.date, isToday = d === todayStr();
     const list = sessionsOn(d);
@@ -1867,6 +1889,7 @@
       </div>
       ${installBanner()}
       ${bkBanner()}
+      ${deadlineStrip()}
       <div class="grid">
         <div class="stack">
           <div class="timer-row ${mindShown() ? (mindHidden() ? 'mind-tab' : 'with-mind') : ''}"><div class="card ${focusLocked() ? 'timer-live' : ''}">${timerCard()}</div>${mindCard()}</div>
@@ -1930,7 +1953,7 @@
     const foot = document.querySelector('.mind-foot .note'); if (foot) foot.textContent = `Goes to today's journal · ${(rtText(rtOf(data.journal[d])).match(/\d\d:\d\d · /g) || []).length} saved today`;
   }
   // v111/114: "Just 10 minutes" - a no-pressure start. Stop any time with nothing lost; reaching 10 minutes pays a small bonus (a few times a day).
-  const tenText = (t) => { const el = elapsedMs(t) / 1000; return el >= 600 || t.tenDone ? `⚡ 10 min done · +${ptv().tenMin}` : `⚡ Just 10 min · ${pmm(Math.max(0, 600 - el))} to go`; };
+  const tenText = (t) => { const el = elapsedMs(t) / 1000, ts = t.tenSec || 600, tm = ts / 60; return el >= ts || t.tenDone ? `⚡ ${tm} min done · +${ptv().tenMin}` : `⚡ Just ${tm} min · ${pmm(Math.max(0, ts - el))} to go`; };
   function timerCard() {
     const t = data.timer, anim = ui.tAnim; ui.tAnim = null;
     if (t) {
@@ -1966,7 +1989,7 @@
             <button class="btn big primary" data-action="stop">${kindOf(t.type) === 'sleep' ? 'Woke up &amp; save' : 'Stop &amp; save'}</button>
             <button class="btn big danger" data-action="discard">Discard</button>
           </div>
-          ${t.justTen && !t.tenDone ? '<div class="note ten-note">Just 10 minutes. Stop any time, nothing is lost.</div>' : ''}
+          ${t.justTen && !t.tenDone ? `<div class="note ten-note">Just ${(t.tenSec || 600) / 60} minutes. Stop any time, nothing is lost.</div>` : ''}
           ${isStudyTimer(t) && t.startedAt && ptv().pauseFee > 0 ? `<div class="note pause-cost">${roundNow().k === 1 ? 'Pausing is free in Round 1' : `Pausing costs ${ptv().pauseFee} points per minute (free if you mark it Work)`}</div>` : ''}
           <input type="text" data-bind="run-comment" placeholder="Add a comment (optional)" value="${esc(t.comment)}">
           <div class="timer-extra">
@@ -2084,7 +2107,7 @@
         </div>
         ${presets.length ? `<div class="st-lbl">Presets</div><div class="st-pre">${presets.map((p) => `<button class="st-pr" data-action="use-preset" data-id="${p.id}">${esc(p.name)}</button>`).join('')}</div>` : ''}
         <div class="st-go"><button class="st-start" data-action="start">${stIcon('play', 20)}<span id="st-start-t">${esc(startLabel())}</span></button>
-          ${fk === 'study' ? `<button class="st-ten" data-action="start-ten" title="Start now with no pressure: stop any time, and reaching 10 minutes earns a bonus">⚡ Just 10 minutes</button>` : ''}
+          ${fk === 'study' ? `<button class="st-ten" data-action="start-ten" title="Start now with no pressure: stop any time, and reaching 5 minutes earns a bonus">⚡ Just 5 minutes</button>` : ''}
           <button class="st-ghost" data-action="go-sleep">${stIcon('sleep', 18)}Going to sleep</button></div>
         <div class="st-foot"><button class="linkbtn" data-action="sleep-log">Log sleep</button></div>
       </div>`;
@@ -2697,8 +2720,12 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 179, APP_DATE = '18 Dec 2026';
+  const APP_VERSION = 183, APP_DATE = '18 Dec 2026';
   const CHANGELOG = [
+    [183, '20 Dec', 'Fix: Summary, Night view skipped a night when you stepped back from today (it jumped from 20 to 21 Dec straight to the night ending 19 Dec, hiding 19 to 20 Dec). Every date now shows one night, with none skipped.'],
+    [182, '20 Dec', 'Deadline counters. A ⏳ strip at the top of the Today page shows your nearest deadline (amber under 30 days, red under 7). The Rewards page has a Deadlines card to add, edit and delete them, each with an optional study target that shows the hours a day you still need. Days change at 8 am in Night mode.'],
+    [181, '20 Dec', 'New 🌙 button in the journal toolbar: Close the day. It types a start log (pre-filled with the topics you started today and when) and a three-part forgiveness (what happened, what made starting hard, what I will do differently tomorrow). Tapping it again jumps to the start log instead of adding a second copy.'],
+    [180, '20 Dec', '"Just 10 minutes" is now "Just 5 minutes": the no-pressure start pays its bonus at 5 minutes. Sessions you already did keep the old 10 minute rule.'],
     [179, '20 Dec', 'Tapping the small timer box (the red Paused / Running box) now also scrolls the page up to the timer, not just to the Today page.'],
     [178, '20 Dec', 'Notes from your sessions: a ＋ Add button to write a note for a topic, and a 🗑 button on every note to delete it (deleting a session note clears only its comment; the session stays).'],
     [177, '19 Dec', 'Boss rework. The mini boss is gone (mini bosses you already won keep their points and loot). The boss is no longer tied to Monday to Sunday: it lasts 7 days from any start day, and the next one starts the day after the last is beaten, given up or runs out of time. New Accept defeat button: it counts as a loss, so the boss returns the next day as a rematch one level lower. Bosses up to the week of 14 Dec are unchanged.'],
@@ -2899,7 +2926,7 @@
         `<b>Choosing a break:</b> when a focus round ends you pick what the break is: a plain break, an active break, or any activity you have set up (meals, shower, meditation, or your own, such as a call home). Each one pays by its own rules above. In Topics & Presets tick <b>Offer as a break option</b> on a category to add it, and set its length and icon. Activities that earn a reward can run up to 30 minutes without using an emergency break; the others stay within 10 minutes so your chain is safe.`])}
       ${sec('Sleep', [
         `Logging sleep earns <b>+${v.sleep}</b>.`,
-        ...(v.tenMin > 0 ? [`<b>Just 10 minutes:</b> the <b>⚡ Just 10 minutes</b> button on the start card starts a study timer with no pressure: stop any time and nothing is lost. Reaching 10 minutes earns <b>+${v.tenMin}</b> (up to ${v.tenMax} times a day). After that it is a normal study session.`] : []),
+        ...(v.tenMin > 0 ? [`<b>Just 5 minutes:</b> the <b>⚡ Just 5 minutes</b> button on the start card starts a study timer with no pressure: stop any time and nothing is lost. Reaching 5 minutes earns <b>+${v.tenMin}</b> (up to ${v.tenMax} times a day). After that it is a normal study session.`] : []),
         ...(v.cleanBonus > 0 ? [`<b>Clean round:</b> a full 60-minute round with no pause earns <b>+${v.cleanBonus}</b>. If any session that fed the round was paused, the round is not clean.`] : []),
         ...(v.heldBonus > 0 ? [`<b>Held out till morning (night shift):</b> log a sleep of at least <b>${v.heldMinH} hours</b> that starts between <b>${clock12(v.heldFrom)}</b> and <b>${clock12(v.heldTo)}</b>, with no other sleep that night, and earn <b>+${v.heldBonus}</b> once a day. Falling asleep earlier means no bonus, with no penalty.`] : []),
         ...(v.bedBonus > 0 ? [`<b>Early bedtime:</b> a sleep entry that starts between 6 pm and <b>${clock12(v.bedBy)}</b> and lasts at least <b>${v.bedMinH} hours</b> earns another <b>+${v.bedBonus}</b>, once a day. A later bedtime earns nothing extra, and there is no penalty for it.`] : [])])}
@@ -3149,7 +3176,7 @@
           </div>
           <div class="bact">
             ${canStart ? `<button class="btn sm primary" data-action="tt-start" data-date="${date}" data-id="${b.id}">${st.act && st.key !== 'done' ? 'Resume' : 'Start'}</button>` : ''}
-            ${canStart && st.key !== 'done' && skind(b) === 'study' ? `<button class="btn sm ten" data-action="tt-start-ten" data-date="${date}" data-id="${b.id}" title="No pressure: stop any time, +bonus at 10 minutes">⚡ 10 min</button>` : ''}
+            ${canStart && st.key !== 'done' && skind(b) === 'study' ? `<button class="btn sm ten" data-action="tt-start-ten" data-date="${date}" data-id="${b.id}" title="No pressure: stop any time, +bonus at 5 minutes">⚡ 5 min</button>` : ''}
             ${canStart && st.key !== 'done' ? `<button class="btn sm" data-action="tt-start-alt" data-mode="${data.settings.blockMode === 'countdown' ? 'stopwatch' : 'countdown'}" data-date="${date}" data-id="${b.id}" title="Start this block the other way, just this once">${data.settings.blockMode === 'countdown' ? 'Stopwatch' : 'Countdown'}</button>` : ''}
             ${st.early ? `<button class="btn sm" data-action="tt-reopen" data-date="${date}" data-id="${b.id}">Reopen</button>` : ''}
             <button class="btn sm" data-action="tt-edit" data-id="${b.id}">Edit</button>
@@ -3543,7 +3570,7 @@
     const act = st.act ? ` · did ${short(st.act)}` : '';
     const btn = [];
     if (active && st.key !== 'skipped') btn.push(`<button class="btn primary" data-action="bs-start" data-id="${id}">▶ ${st.act && st.key !== 'done' ? 'Resume' : 'Start'}</button>`);
-    if (active && st.key !== 'skipped' && st.key !== 'done' && skind(b) === 'study') btn.push(`<button class="btn" data-action="bs-start-ten" data-id="${id}" title="No pressure: stop any time, +bonus at 10 minutes">⚡ Just 10 min</button>`);
+    if (active && st.key !== 'skipped' && st.key !== 'done' && skind(b) === 'study') btn.push(`<button class="btn" data-action="bs-start-ten" data-id="${id}" title="No pressure: stop any time, +bonus at 5 minutes">⚡ Just 5 min</button>`);
     if (st.early) btn.push(`<button class="btn" data-action="bs-done" data-id="${id}" data-on="0">Reopen</button>`);
     else if (st.act > 0 && st.key !== 'done' && st.key !== 'skipped') btn.push(`<button class="btn" data-action="bs-done" data-id="${id}" data-on="1">✓ Mark done</button>`);
     btn.push(`<button class="btn" data-action="bs-skip" data-id="${id}">${st.key === 'skipped' ? 'Unskip' : 'Skip'}</button>`);
@@ -3848,7 +3875,7 @@
         <div class="bmain"><div class="btopic">${typeDot(b.type)}${esc(b.topic || defaultLabel(b.type))}</div>
           <div class="bmeta">${spill(it.st)}</div>
           ${b.note ? `<div class="note" style="margin-top:4px">${linkify(b.note)}</div>` : ''}</div>
-        <div class="bact">${skind(b) === 'study' && it.st.key !== 'done' ? `<button class="btn sm ten" data-action="tt-start-ten" data-date="${pd}" data-id="${b.id}" title="No pressure: stop any time, +bonus at 10 minutes">⚡ Just 10 min</button>` : ''}<button class="btn sm ${k === 0 || now1 ? 'primary' : ''}" data-action="tt-start" data-date="${pd}" data-id="${b.id}">${it.st.act ? 'Resume' : 'Start'}</button></div>
+        <div class="bact">${skind(b) === 'study' && it.st.key !== 'done' ? `<button class="btn sm ten" data-action="tt-start-ten" data-date="${pd}" data-id="${b.id}" title="No pressure: stop any time, +bonus at 5 minutes">⚡ Just 5 min</button>` : ''}<button class="btn sm ${k === 0 || now1 ? 'primary' : ''}" data-action="tt-start" data-date="${pd}" data-id="${b.id}">${it.st.act ? 'Resume' : 'Start'}</button></div>
       </div>`; }).join('')}</div>`;
   }
 
@@ -3929,7 +3956,7 @@
   const rtFromText = (t) => esc(t || '').replace(/\n/g, '<br>');
   const rtOf = (j) => (j && j.html) ? rtClean(j.html) : rtFromText(j && j.text);
   const RT_BTNS = [['bold', '<b>B</b>', 'Bold (Ctrl+B)'], ['italic', '<i>I</i>', 'Italic (Ctrl+I)'], ['underline', '<u>U</u>', 'Underline (Ctrl+U)'], ['mark', '<span class="rt-hl">A</span>', 'Highlight'],
-    ['h3', 'H', 'Heading'], ['h4', 'h', 'Sub-heading'], ['ul', '•', 'Bullet list'], ['ol', '1.', 'Numbered list'], ['hr', '―', 'Divider line'], ['time', '🕒', 'Insert the current time where the cursor is']];
+    ['h3', 'H', 'Heading'], ['h4', 'h', 'Sub-heading'], ['ul', '•', 'Bullet list'], ['ol', '1.', 'Numbered list'], ['hr', '―', 'Divider line'], ['time', '🕒', 'Insert the current time where the cursor is'], ['close', '🌙', 'Close the day: start log and forgiveness']];
   function rtEditor(id, html, bind, ph, minH) {
     return `<div class="rt"><div class="rt-bar" role="toolbar" aria-label="Formatting">${RT_BTNS.map(([c, l, t]) => `<button type="button" class="rt-b" data-action="rt-cmd" data-cmd="${c}" title="${esc(t)}" aria-label="${esc(t)}">${l}</button>`).join('')}</div>
       <div class="rt-ed ${html ? '' : 'empty'}" ${id ? `id="${id}"` : ''} contenteditable="true" role="textbox" aria-multiline="true" ${bind ? `data-bind="${bind}"` : ''} data-ph="${esc(ph || '')}" style="min-height:${minH || 130}px">${html || ''}</div></div>`;
@@ -3941,6 +3968,15 @@
     const sel = window.getSelection();
     if (cmd === 'bold' || cmd === 'italic' || cmd === 'underline') document.execCommand(cmd);
     else if (cmd === 'time') { const t = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }); document.execCommand('insertText', false, t + ' '); }
+    else if (cmd === 'close') {
+      if (/start log/i.test(ed.textContent)) { const h = [...ed.querySelectorAll('h3,h4,b,div')].find((n) => /start log/i.test(n.textContent) && n.textContent.length < 40); if (h) h.scrollIntoView({ block: 'center', behavior: 'smooth' }); toast('The start log is already in this entry'); return; }
+      const hm = (ms) => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }), td = todayStr();
+      const began = live(data.sessions).filter((x) => x.date === td && kindOf(x.type) === 'study' && x.topic).sort((a, b) => a.start - b.start), seen = new Set(), parts = [];
+      began.forEach((x) => { const k = x.topic.trim().toLowerCase(); if (!seen.has(k)) { seen.add(k); parts.push(`${hm(x.start)} ${esc(x.topic.trim())}`); } });
+      const html = `<h3>Start log</h3><div>What I began today, however small: ${parts.length ? parts.join(', ') + '. ' : ''}<br></div><h3>Forgiveness (only if I delayed)</h3><div>What happened: <br></div><div>What made starting hard: <br></div><div>What I will do differently tomorrow: <br></div><div><br></div>`;
+      document.execCommand('insertHTML', false, html);
+      toast('Close the notebook. The past has had its hearing.');
+    }
     else if (cmd === 'ul') document.execCommand('insertUnorderedList');
     else if (cmd === 'ol') document.execCommand('insertOrderedList');
     else if (cmd === 'h3' || cmd === 'h4') {
@@ -4307,7 +4343,7 @@
     ['badMult', 'Bad-habit rewards: chance multiplier in chain loot (1 = same as others, 0.5 = half as likely)'],
     ['study30', 'Study, per 30 minutes (paid per minute)'], ['workout30', 'Workout, per 30 minutes (paid per minute)'], ['workoutMax', 'Workout: most 30-minute blocks counted per day'], ['moveMin', 'Move goal: minutes of workout in a day'], ['move', 'Move goal reached (workout)'], ['missMove', 'Move goal missed, no workout: penalty (not on rest days)'], ['activeBrk', 'Active break (8+ minutes of workout in a focus-round break): reward'], ['activeMax', 'Active break (workout): most counted per day'], ['fuel', 'Fuel bonus: percent extra on study-minute points on workout days (Move goal reached)'], ['meditate30', 'Meditation, per 30 minutes (paid per minute)'], ['meditateMax', 'Meditation: most 30-minute blocks counted per day'], ['goal', 'Daily goal reached'], ['stretchMin', 'Stretch goal (minutes of study)'], ['stretch', 'Stretch goal reached (bonus on top)'], ['plan', 'Planned the day early'], ['planWindow', 'Plan within this many minutes of waking'], ['earlyFloor', 'Finish a block early: minimum % of the planned time'], ['loanFee', 'Loan fee (%, charged up front)'], ['loanMax', 'Loan: maximum amount'], ['loanShare', 'Loan auto-repay share of daily earnings (%)'],
     ['blockM', 'Study block done: reward per hour of block length (30 min pays half, max 3 hours)'], ['routineCap', 'Routine logging (meals, shower…): maximum points per day'], ['roundBase', 'Focus round 2 reward (1h of study, then a break and back in 15 min)'], ['roundStep', 'Focus rounds: extra for each round after'], ['roundCap', 'Focus rounds: maximum reward'], ['subjDay', 'Every subject studied today: reward'], ['subjMin', 'Minutes of study per subject to count today'], ['missSubject', 'Subject skipped today: penalty each'],
-    ['msR4', 'Chain loot, Round 4: bonus points (0 = prize only)'], ['msR6', 'Chain loot, Round 6: bonus points (0 = prize only)'], ['msR8', 'Chain loot, Round 8 and every 2 rounds after (10, 12, 14…): bonus points (0 = prize only)'], ['bigR4', 'Chain prize at Round 4: total chance (%) of a 1,999+ point reward'], ['bigR6', 'Chain prize at Round 6: total chance (%) of a 1,999+ point reward'], ['bigR8', 'Chain prize at Round 8 and after: total chance (%) of a 1,999+ point reward'], ['recBonus', 'New personal-best chain bonus'], ['tenMin', 'Just 10 minutes: bonus for reaching 10 minutes (0 = off)'], ['tenMax', 'Just 10 minutes: most bonuses per day'], ['checkin', 'Evening check-in'], ['journal', 'Journal entry'], ['sleep', 'Sleep logged'], ['bedBonus', 'Early bedtime bonus (a sleep entry that starts before the cutoff; 0 = off)'], ['bedBy', 'Early bedtime cutoff, in minutes after midnight (30 = 12:30 am)'], ['bedMinH', 'Early bedtime: least hours of sleep that count'], ['heldBonus', 'Held out till morning (night shift): bonus when your sleep starts in the morning window and you did not sleep earlier that night (0 = off)'], ['heldFrom', 'Held out till morning: window opens, in minutes after midnight (480 = 8 am)'], ['heldTo', 'Held out till morning: window closes, in minutes after midnight (540 = 9 am)'], ['heldMinH', 'Held out till morning: least hours of sleep that count'],
+    ['msR4', 'Chain loot, Round 4: bonus points (0 = prize only)'], ['msR6', 'Chain loot, Round 6: bonus points (0 = prize only)'], ['msR8', 'Chain loot, Round 8 and every 2 rounds after (10, 12, 14…): bonus points (0 = prize only)'], ['bigR4', 'Chain prize at Round 4: total chance (%) of a 1,999+ point reward'], ['bigR6', 'Chain prize at Round 6: total chance (%) of a 1,999+ point reward'], ['bigR8', 'Chain prize at Round 8 and after: total chance (%) of a 1,999+ point reward'], ['recBonus', 'New personal-best chain bonus'], ['tenMin', 'Just 5 minutes: bonus for reaching 5 minutes (0 = off)'], ['tenMax', 'Just 5 minutes: most bonuses per day'], ['checkin', 'Evening check-in'], ['journal', 'Journal entry'], ['sleep', 'Sleep logged'], ['bedBonus', 'Early bedtime bonus (a sleep entry that starts before the cutoff; 0 = off)'], ['bedBy', 'Early bedtime cutoff, in minutes after midnight (30 = 12:30 am)'], ['bedMinH', 'Early bedtime: least hours of sleep that count'], ['heldBonus', 'Held out till morning (night shift): bonus when your sleep starts in the morning window and you did not sleep earlier that night (0 = off)'], ['heldFrom', 'Held out till morning: window opens, in minutes after midnight (480 = 8 am)'], ['heldTo', 'Held out till morning: window closes, in minutes after midnight (540 = 9 am)'], ['heldMinH', 'Held out till morning: least hours of sleep that count'],
     ['streak3', '3-day streak'], ['streak7', '7-day streak'], ['streak30', '30-day streak'], ['allSubjects', 'Every subject studied in a week'],
     ['missGoal', 'Missed goal: maximum penalty'], ['missBlock', 'Missed study block'], ['cap', 'Daily penalty cap'], ['restoreMax', 'Chain restores allowed per day (0 = no limit)'], ['restoreStep', 'Chain restore: price increase for each extra restore the same day, in % (0 = same price every time)'], ['restorePct', 'Chain restore price: % of the next round\'s reward (100 = the same, 50 = half, 0 = free)'], ['pauseFee', 'Pause fee: points per paused minute (study timer, from the 1st full minute; 0 = off)'], ['cleanBonus', 'Clean round: bonus for a full 60-minute round with no pause (0 = off)'], ['ytPrice5', 'YouTube unlock reward, 5 minutes: price'], ['ytPrice15', 'YouTube unlock reward, 15 minutes: price'], ['ytPrice', 'YouTube unlock (switch and 30-minute reward): price (0 = free)'], ['ytPagePct', 'YouTube block page: unlock price as a percent of the normal price (needs the extension and a Study Tracker tab)'], ['clPrice', 'Claude blocker: points to unlock it (switch and 15-minute reward; 0 = free)'], ['ottPrice', 'OTT blocker: points to unlock it (switch; 0 = free)'], ['ottMin', 'OTT blocker: minutes it stays unlocked (switch)'], ['clMin', 'Claude blocker: minutes it stays unlocked (switch)'], ['claudeStudy', 'Claude blocker: stay open while a study timer runs (1 = yes, 0 = no)'], ['ytMin', 'YouTube blocker: minutes it stays unlocked before it blocks itself again'],
     ['earlyStart', 'Early start: first study within the window after waking'], ['earlyWin', 'Early start window (minutes after waking)'],
@@ -4785,10 +4821,10 @@
         if (mpts) add(`Meditation ${short(msec)}`, mpts, 'earn'); }
       // Just 10 minutes: a small bonus each time a no-pressure start reaches 10 minutes (a few per day)
       if (v.tenMin > 0 && v.tenMax > 0) {
-        let tn = list.filter((x) => x.justTen && x.seconds >= 600).length;
+        let tn = list.filter((x) => x.justTen && x.seconds >= (x.tenSec || 600)).length;
         if (isToday && tm && tm.justTen && tm.tenDone) tn += 1;
         tn = Math.min(tn, v.tenMax);
-        if (tn) add(`Just 10 minutes${tn > 1 ? ' x' + tn : ''}`, tn * v.tenMin, 'earn');
+        if (tn) add(`Just 5 minutes${tn > 1 ? ' x' + tn : ''}`, tn * v.tenMin, 'earn');
       }
       // timetable blocks
       const plan = resolvePlan(d);
@@ -5463,6 +5499,7 @@
         ${header}
         ${bossCard()}
         ${goalsCard}
+        ${deadlinesCard()}
         <div class="grid">
           <div class="stack">${blkCardHtml()}${loanCard}</div>
           <div class="stack">${chart}${days}${settings}${logCard}</div>
@@ -6533,6 +6570,17 @@
       let n = 0;
       ui.lib.sel.forEach((id) => { const t = data.topics.find((x) => x.id === id); if (t) { if (target) t.subjectId = target; else delete t.subjectId; touch(t); n++; } });
       ui.lib.sel = []; persist(true); render(); toast(`Moved ${n} ${n === 1 ? 'topic' : 'topics'}`);
+    },
+    'dl-edit': (el) => {
+      const x = el.dataset.id ? data.deadlines.find((q) => q.id === el.dataset.id) : null;
+      openModal(x ? 'Edit deadline' : 'Add a deadline', `<div class="field"><label>Name</label><input id="dl-name" value="${esc(x ? x.name : '')}" placeholder="e.g. SSC exam"></div><div class="field"><label>Date</label><input type="date" id="dl-date" value="${x ? x.date : ''}"></div><div class="field"><label>Study target in hours (optional)</label><input type="number" id="dl-hours" min="0" step="1" value="${x && x.hours ? x.hours : ''}" placeholder="e.g. 300"><p class="note">Counts the study you do from the day you add it, and shows the hours a day you still need.</p></div>`,
+        () => { const name = $('#dl-name').value.trim(), date = $('#dl-date').value, hours = Math.max(0, +$('#dl-hours').value || 0); if (!name || !date) { toast('Give it a name and a date'); return false; }
+          if (x) { Object.assign(x, { name, date, hours }); touch(x); } else data.deadlines.push(touch({ id: uid(), name, date, hours, from: ptTodayKey() }));
+          persist(true); render(); toast('Deadline saved'); });
+    },
+    'dl-del': (el) => {
+      const id = el.dataset.id;
+      choiceModal('Delete this deadline?', '<p style="line-height:1.55">The counter is removed.</p>', [{ label: 'Keep it' }, { label: 'Delete', cls: 'primary', fn: () => { const x = data.deadlines.find((q) => q.id === id); if (x) { x.deleted = true; touch(x); } persist(true); render(); } }]);
     },
     'nt-add': (el) => {
       const topic = el.dataset.topic, sc = el.closest('.modal') ? sheetCtx : null;
