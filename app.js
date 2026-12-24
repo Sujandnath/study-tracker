@@ -607,7 +607,9 @@
     render();
     if (lateRs && lateRs.late && kindOf(spec.type) === 'study') setTimeout(() => lateAsk(lateRs.late), 400);
   }
-  const PAUSE_REASONS = [['work', '💼', 'Work (free)'], ['water', '💧', 'Water'], ['phone', '📱', 'Phone'], ['washroom', '🚻', 'Washroom'], ['distracted', '🌀', 'Distracted'], ['other', '✨', 'Other']];
+  const WASH_FREE_SEC = 240; // v187: a Washroom pause of up to 4 minutes is free and keeps the round clean, like a Work pause
+  const pauseFree = (p) => p.reason === 'work' || (p.reason === 'washroom' && p.seconds <= WASH_FREE_SEC);
+  const PAUSE_REASONS = [['work', '💼', 'Work (free)'], ['water', '💧', 'Water'], ['phone', '📱', 'Phone'], ['washroom', '🚻', 'Washroom (free up to 4 min)'], ['distracted', '🌀', 'Distracted'], ['other', '✨', 'Other']];
   const pmm = (s) => { s = Math.max(0, Math.floor(s)); return s >= 3600 ? hms(s) : String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
   const pauseBudgetMin = () => (data.settings.pauseBudget === undefined ? 10 : data.settings.pauseBudget);
   const longPauseMin = () => (data.settings.longPause === undefined ? 15 : data.settings.longPause);
@@ -824,7 +826,7 @@
     return `<div class="yt-pill ${k}-pill ${y.unlocked ? 'open' : ''}" id="${k}-pill" data-k="${y.on}:${y.unlocked}:${study}"><span class="${k === 'yt' ? 'yt-play' : k === 'ott' ? 'cl-logo ott-logo' : 'cl-logo'}">${k === 'yt' ? '' : k === 'ott' ? '🎬' : '✻'}</span><span class="yt-txt"><b>${B.name} blocker</b><small id="${k}-sub">${blkSub(k)}</small></span><button class="yt-sw ${y.on && !y.unlocked ? 'on' : ''}" data-action="blk-toggle" data-k="${k}" role="switch" aria-checked="${y.on && !y.unlocked}" aria-label="${B.name} blocker"></button></div>`;
   }
   const ytPillHtml = () => `<div class="blk-pills" id="blk-pills">${blkPillHtml('yt')}</div>`; // only YouTube sits on the timer card
-  const EXT_LATEST = '1.8'; // the version of the extension zip that ships next to the app
+  const EXT_LATEST = '1.10'; // the version of the extension zip that ships next to the app
   const extInstalled = () => { try { const e = JSON.parse(localStorage.getItem('studytracker-ext') || 'null'); return e && e.v && Date.now() - (e.at || 0) < 30000 ? String(e.v) : ''; } catch (x) { return ''; } };
   const verNum = (v) => String(v).split('.').map((n) => parseInt(n, 10) || 0);
   const verOlder = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); } return false; };
@@ -883,12 +885,13 @@
   }
   function focusPublish() {
     const t = data && data.timer, on = !!(t && isStudyTimer(t) && !t.pausedAt && !t.roundBreak && !t.emergency), now = Date.now(), topic = on ? (t.topic || '') : '';
+    const ytOk = !!(t && isStudyTimer(t) && (t.startedAt || t.pausedAt) && !t.roundBreak && !t.emergency); // v187: YouTube stays open while a study timer is paused too
     const yk = blkKey();
-    if (on === focusPub.on && topic === focusPub.topic && yk === focusPub.yk && now - focusPub.at < 4000) return;
-    focusPub = { on, at: now, topic, yk };
+    if (on === focusPub.on && ytOk === focusPub.ytOk && topic === focusPub.topic && yk === focusPub.yk && now - focusPub.at < 4000) return;
+    focusPub = { on, ytOk, at: now, topic, yk };
     let chain = null; // v124: the extension's block page shows where your chain is
     if (on) { try { const r = roundNow(), n = nextLootInfo(r); chain = { round: r.k, lootRound: n.k, lootMin: n.mins }; } catch (e) { /* no chain info */ } }
-    try { localStorage.setItem('studytracker-focus', JSON.stringify({ on, at: now, topic, chain, yt: blkPub('yt'), cl: blkPub('cl'), ott: blkPub('ott') })); } catch (e) { /* private mode */ }
+    try { localStorage.setItem('studytracker-focus', JSON.stringify({ on, ytOk, at: now, topic, chain, yt: blkPub('yt'), cl: blkPub('cl'), ott: blkPub('ott') })); } catch (e) { /* private mode */ }
   }
   function tick() {
     ytRestSync(); ytBalSync(); ytBuyPoll(); focusPublish(); ytTick(); napWatch();
@@ -1942,7 +1945,7 @@
     const tag = MIND_TAGS.find((x) => x[0] === m.tag), d = todayStr();
     const meta = `${hhmm(Date.now())} · ${t ? (t.topic || defaultLabel(t.type)) : 'Study'}${tag ? ` · ${tag[1]} ${tag[2]}` : ''}`;
     const entry = `<small>${esc(meta)}</small><blockquote>${esc(txt).replace(/\n/g, '<br>')}</blockquote>`;
-    jrSave(d, rtOf(data.journal[d]) + entry);
+    jrSave(d, rtOf(data.journal[d]) + entry + '<div><br></div>');
     if (t) { t.notes = t.notes || []; t.notes.push({ meta, text: txt }); }
     m.text = ''; persist(true);
     const ed = ui.date === d && document.getElementById('journal-ed');
@@ -1990,7 +1993,7 @@
             <button class="btn big danger" data-action="discard">Discard</button>
           </div>
           ${t.justTen && !t.tenDone ? `<div class="note ten-note">Just ${(t.tenSec || 600) / 60} minutes. Stop any time, nothing is lost.</div>` : ''}
-          ${isStudyTimer(t) && t.startedAt && ptv().pauseFee > 0 ? `<div class="note pause-cost">${roundNow().k === 1 ? 'Pausing is free in Round 1' : `Pausing costs ${ptv().pauseFee} points per minute (free if you mark it Work)`}</div>` : ''}
+          ${isStudyTimer(t) && t.startedAt && ptv().pauseFee > 0 ? `<div class="note pause-cost">${roundNow().k === 1 ? 'Pausing is free in Round 1' : `Pausing costs ${ptv().pauseFee} points per minute (free if you mark it Work, or Washroom up to 4 min)`}</div>` : ''}
           <input type="text" data-bind="run-comment" placeholder="Add a comment (optional)" value="${esc(t.comment)}">
           <div class="timer-extra">
             <button class="linkbtn" data-action="switch-topic">⇄ Switch topic</button>
@@ -2720,8 +2723,12 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 184, APP_DATE = '18 Dec 2026';
+  const APP_VERSION = 188, APP_DATE = '22 Dec 2026';
   const CHANGELOG = [
+    [188, '22 Dec', 'Extension 1.10: safe code. Set a code in the extension options; pasting it on the Claude block page opens claude.ai for the minutes you choose (default 60), even while blocked. Stored only as a hash; 5 wrong tries lock it for 10 minutes. Update the extension to use it.'],
+    [187, '22 Dec', 'Washroom pauses of up to 4 minutes are free and keep the round clean, like Work. YouTube now stays open while a study timer is paused (needs the updated extension 1.9 and phone app 0.2.1; the other blocked sites still follow the running timer).'],
+    [186, '20 Dec', 'Journal: deleting a "What\'s on your mind" note also clears any empty blue quote box left under it, and an entry that ends up empty goes back to the plain placeholder.'],
+    [185, '20 Dec', 'Journal: after a saved "What\'s on your mind" note the entry now ends in a normal line, and clicking the empty space under the last note puts the cursor on a fresh line, so you no longer have to type inside the quote.'],
     [184, '20 Dec', 'The 🌙 Close the day button is smarter: the start log now opens with an overview of the day. How much you studied against your goal, first start and last end, your top topics, how many breaks you took and how long (with a "too many breaks" check), time paused, and a one-line verdict. It follows Night mode (8 am to 8 am) and the date of the entry you are writing.'],
     [183, '20 Dec', 'Fix: Summary, Night view skipped a night when you stepped back from today (it jumped from 20 to 21 Dec straight to the night ending 19 Dec, hiding 19 to 20 Dec). Every date now shows one night, with none skipped.'],
     [182, '20 Dec', 'Deadline counters. A ⏳ strip at the top of the Today page shows your nearest deadline (amber under 30 days, red under 7). The Rewards page has a Deadlines card to add, edit and delete them, each with an optional study target that shows the hours a day you still need. Days change at 8 am in Night mode.'],
@@ -2934,7 +2941,7 @@
       ${sec('Pauses', [
         `Your pause budget is <b>${st.pauseBudget || 0} minutes per hour</b> of session (0 means off), and you get a reminder when a single pause lasts <b>${st.longPause || 0} minutes</b>.`,
         ...(v.ytPrice >= 0 ? [`<b>YouTube blocker:</b> with the switch on and the extension installed, YouTube is blocked at any time. Pay <b>${v.ytPrice} points</b> to unlock it for <b>${v.ytMin} minutes</b>; it then blocks itself again. It is always open while a study timer runs, and for 24 hours after you use a Rest day. The <b>Claude blocker</b> works the same way (${v.clPrice} points for ${v.clMin} minutes), but stays blocked while you study unless you set that in Points settings. The <b>OTT blocker</b> (Netflix, Prime Video, Hotstar and the other streaming sites in its list) is always blocked while its switch is on: ${v.ottPrice} points opens it for ${v.ottMin} minutes, and a reward with an "Unlocks OTT sites" time (from the Shop or from loot) opens it for that many hours.`] : []),
-        ...(v.pauseFee > 0 ? [`<b>Pause fee:</b> pausing a study timer costs <b>${v.pauseFee} points for every full minute</b> you stay paused. Under a minute is free, so is a pause you mark as <b>Work</b> afterwards, and so is any pause you start during <b>Round 1</b> of a chain (no round reward yet, and no break to take). The fee comes out of what you have earned that day and never takes the day below 0, not on a rest day. Emergency breaks and normal breaks are free, and discarding a timer does not charge a fee.`] : [])])}
+        ...(v.pauseFee > 0 ? [`<b>Pause fee:</b> pausing a study timer costs <b>${v.pauseFee} points for every full minute</b> you stay paused. Under a minute is free, so is a pause you mark as <b>Work</b> afterwards, so is a <b>Washroom</b> pause of up to <b>4 minutes</b> (neither one spoils a clean round), and so is any pause you start during <b>Round 1</b> of a chain (no round reward yet, and no break to take). The fee comes out of what you have earned that day and never takes the day below 0, not on a rest day. Emergency breaks and normal breaks are free, and discarding a timer does not charge a fee.`] : [])])}
       ${sec('Rewards and prices', [
         `Points buy rewards. You can borrow up to <b>${v.loanMax.toLocaleString('en-IN')}</b> points: a <b>${v.loanFee}%</b> fee is added once and the debt never grows after that.`,
         `<b>Levels</b> come from your lifetime points and never go down: ${LEVELS.map(([n, p]) => `${n} (${p.toLocaleString('en-IN')})`).join(', ')}.`,
@@ -4022,6 +4029,12 @@
     on('ul', document.queryCommandState('insertUnorderedList')); on('ol', document.queryCommandState('insertOrderedList')); on('h3', blk === 'h3'); on('h4', blk === 'h4'); on('mark', inMark);
   }
   document.addEventListener('selectionchange', () => { try { rtState(); } catch (e) {} });
+  // v185: clicking the blank space under the last block (a saved mind note ends in a quote) puts the cursor on a fresh plain line instead of inside the quote
+  document.addEventListener('click', (e) => {
+    const ed = e.target.classList && e.target.classList.contains('rt-ed') ? e.target : null; if (!ed) return;
+    const last = ed.lastElementChild, plain = last && /^(DIV|P)$/.test(last.tagName) && !last.querySelector('blockquote') && !last.closest('blockquote');
+    if (!last || !plain) { const d = document.createElement('div'); d.appendChild(document.createElement('br')); ed.appendChild(d); const r = document.createRange(); r.setStart(d, 0); r.collapse(true); const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r); ed.focus(); ed.classList.remove('empty'); ed.dispatchEvent(new Event('input', { bubbles: true })); }
+  });
   document.addEventListener('mousedown', (e) => { if (e.target.closest && e.target.closest('.rt-bar')) e.preventDefault(); });
   document.addEventListener('paste', (e) => {
     const ed = e.target.closest && e.target.closest('.rt-ed'); if (!ed) return;
@@ -4766,7 +4779,7 @@
     let first = start;
     studyDays.forEach((d) => { if (d < first) first = d; });
     const bc = bossCtx();
-    const pauseMin = {}; live(data.pauses).forEach((p) => { if (p.start >= PAUSE_FEE_FROM) if (!p.free && p.reason !== 'work') { const pk = ptKeyT(p.start, p.date); pauseMin[pk] = (pauseMin[pk] || 0) + Math.floor(p.seconds / 60); } });
+    const pauseMin = {}; live(data.pauses).forEach((p) => { if (p.start >= PAUSE_FEE_FROM) if (!p.free && !pauseFree(p)) { const pk = ptKeyT(p.start, p.date); pauseMin[pk] = (pauseMin[pk] || 0) + Math.floor(p.seconds / 60); } });
     const studyBy = {}, wakeBy = {}, topicDates = new Map(), mocks = [];
     const mockScore = (t) => { const m = /(\d+(?:\.\d+)?)\s*(?:%|\/\s*(\d+(?:\.\d+)?))/.exec(t || ''); if (!m) return null; const x = parseFloat(m[1]); return m[2] ? x / parseFloat(m[2]) * 100 : x; };
     const isMock = (s) => skind(s) === 'study' && /\b(mock|test)\b/i.test(s.topic || '');
@@ -5687,7 +5700,7 @@
   }
   function roundsOfBank(sessList, tmLive, opts) {
     const day = opts && opts.day; // v106: a carried chain is worked out over several days, but only this day's rewards and log rows are kept
-    const wps = live(data.pauses).filter((q) => q.reason === 'work'); // v172: pauses marked Work do not make a round "not clean"
+    const wps = live(data.pauses).filter((q) => pauseFree(q)); // v172: pauses marked Work do not make a round "not clean"
     const workIn = (a, b) => { let sec = 0, n = 0; wps.forEach((q) => { if (q.start >= a - 2000 && q.start <= b) { sec += q.seconds; n++; } }); return { sec, n }; };
     const it = sessList.filter((s) => kindOf(s.type) === 'study' && s.seconds >= 60).map((s) => { const w = workIn(s.start, s.start + (s.seconds + (s.pausedSec || 0)) * 1000 + 2000); return { st: s.start, sec: s.seconds, en: s.start + (s.seconds + (s.pausedSec || 0)) * 1000, last: !!s.lastRound, eb: !!s.emBefore, d: s.date, pz: (s.pausedSec || 0) - w.sec > 1 || (s.pauses || 0) - w.n > 0 }; });
     if (tmLive && kindOf(tmLive.type) === 'study') it.push({ st: tmLive.startWall, sec: Math.round(elapsedMs(tmLive) / 1000), en: Date.now(), last: !!tmLive.lastRound, eb: !!tmLive.emBefore, d: todayStr(), pz: (tmLive.pauseSec || 0) - workIn(tmLive.startWall, Date.now()).sec > 1 || (tmLive.pauseN || 0) - workIn(tmLive.startWall, Date.now()).n > 0 || !!tmLive.pausedAt });
@@ -6224,6 +6237,8 @@
       const sm = ed.querySelectorAll('small')[+el.dataset.i]; if (!sm) return;
       const bq = sm.nextElementSibling, before = ed.innerHTML, meta = sm.textContent;
       sm.remove(); if (bq && bq.tagName === 'BLOCKQUOTE') bq.remove();
+      ed.querySelectorAll('blockquote').forEach((q) => { if (!q.textContent.trim()) q.remove(); }); // v186: no empty blue quote left behind
+      if (rtEmpty(ed)) { ed.innerHTML = ''; ed.classList.add('empty'); }
       if (data.timer && data.timer.notes) { const i = data.timer.notes.findIndex((n) => n.meta === meta); if (i >= 0) data.timer.notes.splice(i, 1); }
       ed.dispatchEvent(new Event('input', { bubbles: true })); jrNoteDels();
       const ml = document.getElementById('mind-list'); if (ml) ml.innerHTML = mindListHtml();
@@ -6689,7 +6704,7 @@
     'toast-undo': () => { const f = toastUndo; toastUndo = null; $('#toast').hidden = true; if (f) f(); },
     'pause-reason': (el) => {
       const p = data.pauses.find((x) => x.id === el.dataset.id), v = el.dataset.v;
-      if (p && v) { const was = p.reason; p.reason = v; touch(p); persist(true); if (v === 'work' || was === 'work') setTimeout(render, 0); } // a Work pause is free: the points change
+      if (p && v) { const was = p.reason; p.reason = v; touch(p); persist(true); if (v === 'work' || was === 'work' || v === 'washroom' || was === 'washroom') setTimeout(render, 0); } // a Work pause is free: the points change
       $$(`[data-action=pause-reason][data-id="${el.dataset.id}"]`).forEach((b) => b.classList.toggle('on', !!v && b.dataset.v === v));
       if (el.closest('#pask')) { hidePask(); if (v) toast('Noted'); }
     },
