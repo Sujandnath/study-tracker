@@ -1494,3 +1494,13 @@ html:has(body.focus-lock), body.focus-lock, body.focus-lock #main { overflow: hi
 .dl-main small { color: #64748b; }
 .dl-left { font-weight: 700; font-size: 13px; white-space: nowrap; color: #1d4ed8; }
 .dl-row.amber .dl-left { color: #b45309; } .dl-row.red .dl-left { color: #b91c1c; } .dl-row.past { opacity: .55; } .dl-row.past .dl-left { color: #64748b; }
+
+/* v190: habit streak prizes */
+.hb-prz { margin: 14px 0 8px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: #f7faff; }
+.hb-pzh { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.hb-pzs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.hb-pz { display: inline-flex; flex-direction: column; align-items: center; min-width: 52px; padding: 5px 8px; border-radius: 10px; border: 1px solid var(--line); background: #fff; color: var(--muted); font-weight: 700; font-size: 13px; line-height: 1.15; }
+.hb-pz small { font-weight: 500; font-size: 11px; }
+.hb-pz.got { background: #e7f6ec; border-color: #9bd4ad; color: #15803d; }
+.hb-pz.nx { border-color: #2563eb; color: #1d4ed8; background: #eaf1ff; }
+.hb-pz.star { box-shadow: 0 0 0 2px #fbbf2466; }
