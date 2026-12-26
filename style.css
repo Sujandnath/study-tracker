@@ -1504,3 +1504,17 @@ html:has(body.focus-lock), body.focus-lock, body.focus-lock #main { overflow: hi
 .hb-pz.got { background: #e7f6ec; border-color: #9bd4ad; color: #15803d; }
 .hb-pz.nx { border-color: #2563eb; color: #1d4ed8; background: #eaf1ff; }
 .hb-pz.star { box-shadow: 0 0 0 2px #fbbf2466; }
+
+/* v193: Habits menu progress (desktop) and collapsible sleepy checklist */
+.nav-two { flex: 1; display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.nav-lr { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.nav-lr small { font-size: 11px; font-weight: 700; color: var(--blue); white-space: nowrap; }
+.nav-bar { height: 5px; border-radius: 5px; background: #cfe0ff; overflow: hidden; display: block; }
+.nav-bar[hidden] { display: none; }
+.nav-bar span { display: block; height: 100%; background: var(--blue); border-radius: 5px; transition: width .3s; }
+.nav.hb-ok .nav-lr small { color: #15803d; }
+.nav.hb-ok .nav-bar span { background: #16a34a; }
+.sy-tg { display: flex; align-items: center; gap: 10px; border: 0; background: transparent; padding: 0; text-align: left; cursor: pointer; font: inherit; color: inherit; flex: 1; min-width: 0; }
+.sy-tg h2 { margin: 0; }
+.sy-ch { font-size: 18px; color: var(--muted); width: 16px; }
+@media (max-width: 760px) { .nav-two { display: contents; } .nav-lr { display: contents; } .nav-lr small, .nav-bar { display: none; } }

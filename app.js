@@ -2728,8 +2728,9 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 192, APP_DATE = '25 Dec 2026';
+  const APP_VERSION = 193, APP_DATE = '25 Dec 2026';
   const CHANGELOG = [
+    [193, '27 Dec', 'Desktop side menu: Habits shows "1 of 3 left" with a progress bar (turns green when all are done; follows night mode). The Sleepy checklist is now collapsible and closed by default (it opens when you tap I\'m sleepy or start a nap).'],
     [192, '26 Dec', 'Fix: in night mode a Streak shield protected the calendar date instead of the night it was bought in, so a shield bought after midnight missed its day. Shields (and boss-loot shields) now follow the night; shields you already bought are corrected automatically.'],
     [191, '25 Dec', 'Extension 1.12: the YouTube unlock on the block page opens at once and pays in the background (if the payment fails, the block returns with the reason). The Claude safe code is now checked on the block page itself, so it can no longer hang on "Checking". After updating the extension, press its reload arrow on the extensions page.'],
     [190, '25 Dec', 'Habits follow night mode (a habit\'s day is the night that started at 8 am). Streak prizes: 1 week 30, 2 weeks 60, 3 weeks 250, 1 month 300, 2 months 500, 3 months 800, 6 months 1,500, 1 year 3,000 points (all editable), once per run. After a missed day, Reset (150 points, once a month per habit) starts a new run so the prizes can be won again. Ticks added more than 2 days late do not count for prizes; existing streaks pay from now on, with no lump sum.'],
@@ -4241,6 +4242,13 @@
       <span class="cap">Last 6 months · click a square to tick or untick that day</span><div class="hb-hm">${cols}</div>
       <div class="hb-low"><div><span class="cap">Best days</span><div class="hb-bars">${bars}</div></div>${note}</div></div>`;
   }
+  function hbNav() { // v193: "1 of 3 left" next to Habits in the side menu (desktop): the habits scheduled for today and how many are ticked
+    const t = $('#nav-hb-t'), bar = $('#nav-hb-b'); if (!t || !bar) return;
+    const T = hbToday(), list = habitsLive().filter((h) => hbSched(h, T)), done = list.filter((h) => (h.ticks || {})[T]).length, left = list.length - done;
+    const nav = t.closest('.nav'); if (nav) nav.classList.toggle('hb-ok', list.length > 0 && left === 0);
+    if (!list.length) { t.textContent = ''; bar.hidden = true; return; }
+    t.textContent = left === 0 ? 'All done ✓' : `${left} of ${list.length} left`; bar.hidden = false; bar.firstElementChild.style.width = Math.round(done / list.length * 100) + '%';
+  }
   function hbPrizeHtml(h) {
     const run = hbRun(h), sp = hbSpan(h), v = ptv(), paid = (h.prizes || []).filter((p) => p.run === run).map((p) => p.m), next = HB_MS.find((m) => !paid.includes(m)), ri = hbResetInfo(h);
     const chips = HB_MS.map((m) => `<span class="hb-pz ${paid.includes(m) ? 'got' : m === next ? 'nx' : ''} ${m === 21 ? 'star' : ''}" title="${hbMsName(m)}: ${v['hbP' + m]} points">${paid.includes(m) ? '✓ ' : ''}${hbMsName(m).replace(' weeks', 'w').replace(' week', 'w').replace(' months', 'm').replace(' month', 'm').replace(' year', 'y')}<small>${v['hbP' + m]}</small></span>`).join('');
@@ -4275,8 +4283,9 @@
       : `<div class="sy-nap ring"><b>⏰ Time is up. Wake up!</b><button class="btn primary" data-action="sy-nap-stop">I'm awake</button></div>`;
     const rows = SLEEPY_STEPS.map((x, i) => `<li class="${sy.done.includes(i) ? 'on' : ''}"><button class="sy-ck" data-action="sy-tick" data-i="${i}" aria-label="Done">${sy.done.includes(i) ? '✓' : i + 1}</button>
         <div><b>${x[0]} ${esc(x[1])}</b><small>${esc(x[2])}</small>${i === 5 ? napBox : ''}</div></li>`).join('');
-    return `<div class="card sy-card"><div class="sy-h"><div><h2>😴 Sleepy checklist</h2><p class="note">${sy.done.length} of ${SLEEPY_STEPS.length} done${todays.length ? ` · sleepy ${todays.length} time${todays.length === 1 ? '' : 's'} today, last at ${hm(todays[todays.length - 1])}` : ''}</p></div>
-      <button class="btn primary" data-action="sy-start">I'm sleepy</button></div><ol class="sy-list">${rows}</ol></div>`;
+    const open = !!(ui.syOpen || nap);
+    return `<div class="card sy-card"><div class="sy-h"><button class="sy-tg" data-action="sy-toggle" aria-expanded="${open}" title="${open ? 'Close' : 'Open'} the checklist"><span class="sy-ch">${open ? '▾' : '▸'}</span><span><h2>😴 Sleepy checklist</h2><p class="note">${sy.done.length} of ${SLEEPY_STEPS.length} done${todays.length ? ` · sleepy ${todays.length} time${todays.length === 1 ? '' : 's'} today, last at ${hm(todays[todays.length - 1])}` : ''}</p></span></button>
+      <button class="btn primary" data-action="sy-start">I'm sleepy</button></div>${open ? `<ol class="sy-list">${rows}</ol>` : ''}</div>`;
   }
   function napWatch() {
     const nap = napState(); if (!nap) { if (napRing) { clearInterval(napRing); napRing = 0; } return; }
@@ -6256,6 +6265,7 @@
     refreshGoal();
     if (focusLocked() && ui.page !== 'today') { ui.page = 'today'; ui.date = todayStr(); }
     $$('.nav').forEach((b) => b.classList.toggle('active', b.dataset.page === (ui.page === 'shop' ? 'rewards' : ui.page)));
+    try { hbNav(); } catch (e) { /* menu badge is optional */ }
     const main = $('#main');
     const keep = main.scrollTop;
     main.innerHTML = ({ today: pageToday, timetable: pageTimetable, progress: pageProgress, journal: pageJournal, habits: pageHabits, rewards: pageRewards, shop: pageShop, library: pageLibrary }[ui.page] || pageToday)();
@@ -6883,7 +6893,8 @@
     'jr-qedit': (el) => { const q = live(data.quotes).find((x) => x.id === el.dataset.id); if (q) quoteModal(q); },
     'jr-qdel': (el) => { const q = live(data.quotes).find((x) => x.id === el.dataset.id); if (q) softDelete(q, 'Quote deleted'); },
     // --- habits
-    'sy-start': () => { sleepySave((n) => { n.done = []; n.log.push(Date.now()); if (n.log.length > 300) n.log = n.log.slice(-300); return n; }); render(); toast('Start with step 1. You can do this.'); },
+    'sy-toggle': () => { ui.syOpen = !ui.syOpen; render(); },
+    'sy-start': () => { ui.syOpen = true; sleepySave((n) => { n.done = []; n.log.push(Date.now()); if (n.log.length > 300) n.log = n.log.slice(-300); return n; }); render(); toast('Start with step 1. You can do this.'); },
     'sy-tick': (el) => { const i = +el.dataset.i; sleepySave((n) => { n.done = n.done.includes(i) ? n.done.filter((x) => x !== i) : n.done.concat([i]); return n; }); render(); },
     'sy-min': (el) => { ui.napMin = +el.dataset.m; render(); },
     'sy-nap': () => { const m = ui.napMin || 20; napSet({ end: Date.now() + m * 60000, m }); render(); toast(`Nap alarm set for ${m} minutes. Keep this page open, or also use the phone clock timer.`); },
