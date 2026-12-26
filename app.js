@@ -974,8 +974,8 @@
     return t;
   }
   function streak() {
-    const days = new Set(live(data.sessions).filter((s) => skind(s) === 'study').map((s) => s.date));
-    let d = todayStr(), n = 0;
+    const days = new Set(live(data.sessions).filter((s) => skind(s) === 'study').map((s) => sdate(s)));
+    let d = progToday(), n = 0;
     if (!days.has(d)) d = addDays(d, -1);
     for (let i = 0; i < 4000; i++) {
       if (days.has(d)) n++;
@@ -1140,7 +1140,8 @@
   const boughtPass = (d) => ((data && data.redemptions) || []).some((r) => !r.deleted && r.special === 'pass' && ptRecKey(r) === d);
   const goalWaived = (d) => isRest(d) || boughtPass(d);
   const redLive = () => ((data && data.redemptions) || []).filter((r) => !r.deleted);
-  const shielded = (d) => redLive().some((r) => r.special === 'shield' && (r.for || r.date) === d);
+  const shieldDay = (r) => (r.for && r.for !== r.date ? r.for : ptRecKey(r)); // v192: a shield bought for "today" protects the night it was bought in, not the calendar date
+  const shielded = (d) => redLive().some((r) => r.special === 'shield' && shieldDay(r) === d);
   const streakSafe = (d) => isRest(d) || shielded(d);
   const discToken = (d) => redLive().find((r) => r.special === 'disc' && !r.used && r.date === d);
   const waiverToken = () => redLive().find((r) => r.special === 'waiver' && !r.used);
@@ -2727,8 +2728,9 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 191, APP_DATE = '25 Dec 2026';
+  const APP_VERSION = 192, APP_DATE = '25 Dec 2026';
   const CHANGELOG = [
+    [192, '26 Dec', 'Fix: in night mode a Streak shield protected the calendar date instead of the night it was bought in, so a shield bought after midnight missed its day. Shields (and boss-loot shields) now follow the night; shields you already bought are corrected automatically.'],
     [191, '25 Dec', 'Extension 1.12: the YouTube unlock on the block page opens at once and pays in the background (if the payment fails, the block returns with the reason). The Claude safe code is now checked on the block page itself, so it can no longer hang on "Checking". After updating the extension, press its reload arrow on the extensions page.'],
     [190, '25 Dec', 'Habits follow night mode (a habit\'s day is the night that started at 8 am). Streak prizes: 1 week 30, 2 weeks 60, 3 weeks 250, 1 month 300, 2 months 500, 3 months 800, 6 months 1,500, 1 year 3,000 points (all editable), once per run. After a missed day, Reset (150 points, once a month per habit) starts a new run so the prizes can be won again. Ticks added more than 2 days late do not count for prizes; existing streaks pay from now on, with no lump sum.'],
     [189, '25 Dec', 'Music blocker. A new switch next to YouTube, Claude and OTT blocks YouTube Music, Spotify, JioSaavn, Gaana, Wynk, Apple Music, Amazon Music, SoundCloud and more (the list is editable). Buy 15 minutes of music in the Shop (Music unlock · 15 min; price and minutes in Points settings, default 60 points). Needs extension 1.11; YouTube Music moves from the YouTube blocker to Music.'],
@@ -4783,21 +4785,21 @@
   }
   function bossUse(ws) {
     const c = bossCtx(), t = bossTray(c).find((x) => x.ws === ws); if (!t) return;
-    const today = todayStr();
+    const today = todayStr(), pk = ptTodayKey();
     const finish = (extra) => {
       const rec = touch({ id: uid(), rewardId: '', name: `${t.name} (boss loot)`, cost: 0, date: today, special: t.kind, lootWs: ws, ...(extra || {}) });
       data.redemptions.push(rec); persist(true); render();
       toast(`${t.name} used`, () => { rec.deleted = true; touch(rec); persist(true); render(); });
     };
-    if (t.kind === 'rest') { if (isRest(today)) { toast('Today is already a rest day'); return; } finish(); }
+    if (t.kind === 'rest') { if (isRest(pk)) { toast('Today is already a rest day'); return; } finish(); }
     else if (t.kind === 'disc') { if (discToken(today)) { toast('You already have a goal discount ready today'); return; } finish(); }
     else if (t.kind === 'waiver') { if (waiverToken()) { toast('You already have a loan fee waiver ready'); return; } finish(); }
     else if (t.kind === 'shield') {
-      const pts = computePoints(), y = addDays(today, -1);
-      if (yesterdayShieldable(y) && !(shielded(today) || isRest(today) || pts.studyToday > 0)) {
+      const pts = computePoints(), y = addDays(pk, -1);
+      if (yesterdayShieldable(y) && !(shielded(pk) || isRest(pk) || pts.studyToday > 0)) {
         choiceModal('Which day should the shield protect?', `<p class="note" style="margin-bottom:14px">You did not study yesterday (${fmtShort(y)}). Protect that day, or today?</p>`, [
-          { label: 'Cancel' }, { label: 'Today', fn: () => finish({ for: today }) }, { label: `Yesterday (${fmtShort(y)})`, cls: 'primary', fn: () => finish({ for: y }) }]);
-      } else finish({ for: yesterdayShieldable(y) && (shielded(today) || isRest(today) || pts.studyToday > 0) ? y : today });
+          { label: 'Cancel' }, { label: 'Today', fn: () => finish({ for: pk }) }, { label: `Yesterday (${fmtShort(y)})`, cls: 'primary', fn: () => finish({ for: y }) }]);
+      } else finish({ for: yesterdayShieldable(y) && (shielded(pk) || isRest(pk) || pts.studyToday > 0) ? y : pk });
     }
   }
   // a study session counts toward the weekly "every subject" goal through its topic's subject (study only)
@@ -5071,8 +5073,8 @@
   // yesterday can be shielded when it had no study and nothing already protects it, and a streak existed before it
   function yesterdayShieldable(y) {
     if (streakSafe(y)) return false;
-    if (live(data.sessions).some((s) => s.date === y && skind(s) === 'study')) return false;
-    return live(data.sessions).some((s) => s.date < y && skind(s) === 'study');
+    if (live(data.sessions).some((s) => sdate(s) === y && skind(s) === 'study')) return false;
+    return live(data.sessions).some((s) => sdate(s) < y && skind(s) === 'study');
   }
   function rewardState(r, pts) {
     const price = rewardPrice(r), today = todayStr(), mine = redsOf(r), goal = data.settings.dailyGoalMin * 60;
@@ -5094,9 +5096,9 @@
     if (lim === 'month' && inMonth >= 1) return { price, ok: false, why: 'Limit reached this month (once a month)' };
     if (YT_KINDS[r.special] && !blkRaw(YT_KINDS[r.special][2]).on) return { price, ok: false, why: `Turn the ${BLK[YT_KINDS[r.special][2]].name} blocker on first (the switch on the start card)` };
     if (r.special === 'shield') {
-      const y = addDays(today, -1), yMiss = yesterdayShieldable(y);
-      if (shielded(today) && !yMiss) return { price, ok: false, why: 'Today is already protected by a shield' };
-      if (isRest(today) && !yMiss) return { price, ok: false, why: 'Today is a rest day, so your streak is safe' };
+      const pk = ptTodayKey(), y = addDays(pk, -1), yMiss = yesterdayShieldable(y);
+      if (shielded(pk) && !yMiss) return { price, ok: false, why: 'Today is already protected by a shield' };
+      if (isRest(pk) && !yMiss) return { price, ok: false, why: 'Today is a rest day, so your streak is safe' };
       if (pts.studyToday > 0 && !yMiss) return { price, ok: false, why: 'You already studied today, so your streak is safe' };
     }
     if (r.special === 'disc' && discToken(today)) return { price, ok: false, why: 'A goal discount is already ready for today' };
@@ -5452,7 +5454,7 @@
     const lootCard = lootCardHtml();
     const trayHtml = '';
     const tokenNotes = (() => { const n = []; const rdb = restBought(today); if (rdb) n.push(`Rest day: every reward under ${restLimit(rdb)} points is free today (once each)`);
-      redLive().filter((r) => r.special === 'shield' && (r.for || r.date) >= today).forEach((r) => n.push(`Streak shield active for ${(r.for || r.date) === today ? 'today' : fmtShort(r.for || r.date)}`));
+      redLive().filter((r) => r.special === 'shield' && shieldDay(r) >= ptTodayKey()).forEach((r) => n.push(`Streak shield active for ${shieldDay(r) === ptTodayKey() ? 'today' : fmtShort(shieldDay(r))}`));
       if (discToken(today)) n.push(`Goal discount ready: ${v.discPct}% off your next goal-gated reward today`);
       if (waiverToken()) n.push('Loan fee waiver ready: your next loan has no fee');
       return n.length ? `<div class="pt-pending" style="margin:0 0 12px">${n.map((t) => `<div class="note">${esc(t)}</div>`).join('')}</div>` : ''; })();
@@ -6562,7 +6564,7 @@
       if (!st.ok) { toast(st.why); return; }
       const finish = (forDate) => {
         const rec = touch({ id: uid(), rewardId: r.id, name: r.name, cost: st.price, date: todayStr(), ...(r.special ? { special: r.special } : {}), ...(st.free ? { free: true } : {}) });
-        if (r.special === 'shield') rec.for = forDate;
+        if (r.special === 'shield') rec.for = forDate; // a night-aware day key
         let tok = null;
         if (r.needsGoal && !r.special && !st.free) { tok = discToken(todayStr()); if (tok) { tok.used = true; touch(tok); rec.usedDisc = tok.id; } }
         let ytPrev = null, ytTg = 'yt';
@@ -6572,7 +6574,7 @@
         data.redemptions.push(rec); persist(true); render();
         const msg = YT_KINDS[r.special] ? `${BLK[YT_KINDS[r.special][2]].name} unlocked for ${YT_KINDS[r.special][0]} min (${st.price} points)` : r.special === 'rest' ? `Rest day unlocked for ${st.price} points. Today is protected`
           : r.special === 'pass' ? `Goal pass bought for ${st.price} points. Today's goal is waived`
-          : r.special === 'shield' ? `Streak shield bought for ${st.price} points. ${forDate === todayStr() ? 'Today' : fmtShort(forDate)} is protected`
+          : r.special === 'shield' ? `Streak shield bought for ${st.price} points. ${forDate === ptTodayKey() ? 'Today' : fmtShort(forDate)} is protected`
           : r.special === 'disc' ? `Goal discount bought. ${ptv().discPct}% off your next goal-gated reward today`
           : r.special === 'waiver' ? 'Loan fee waiver bought. Your next loan has no fee'
           : st.free ? `Enjoy "${r.name}". It is free on your rest day`
@@ -6580,7 +6582,7 @@
         toast(msg, () => { rec.deleted = true; touch(rec); if (ytPrev !== null) { data.settings[ytTg].until = ytPrev; touch(data.settings); } if (ottPrev !== null) { data.settings.ott.until = ottPrev; touch(data.settings); } if (tok) { tok.used = false; touch(tok); } persist(true); render(); });
       };
       if (r.special === 'shield') {
-        const t = todayStr(), y = addDays(t, -1);
+        const t = ptTodayKey(), y = addDays(t, -1);
         if (yesterdayShieldable(y) && !(shielded(t) || isRest(t) || pts.studyToday > 0)) {
           choiceModal('Which day should the shield protect?', `<p class="note" style="margin-bottom:14px">You did not study yesterday (${fmtShort(y)}). Protect that day, or today?</p>`, [
             { label: 'Cancel' }, { label: 'Today', fn: () => finish(t) }, { label: `Yesterday (${fmtShort(y)})`, cls: 'primary', fn: () => finish(y) }]);
