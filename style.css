@@ -1518,3 +1518,10 @@ html:has(body.focus-lock), body.focus-lock, body.focus-lock #main { overflow: hi
 .sy-tg h2 { margin: 0; }
 .sy-ch { font-size: 18px; color: var(--muted); width: 16px; }
 @media (max-width: 760px) { .nav-two { display: contents; } .nav-lr { display: contents; } .nav-lr small, .nav-bar { display: none; } }
+
+/* v195: main topics sections and bulk bar */
+.ib-sec { margin: 12px 18px 4px; font-size: 13px; display: flex; align-items: center; gap: 8px; }
+.ib-sec b { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.ib-bulk { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 8px 18px; padding: 8px 10px; border: 1px solid var(--blue-line); background: var(--blue-soft); border-radius: 12px; }
+.imp-list li.sel { background: #eef4ff; }
+.imp-list li.done .btn { margin-left: auto; }

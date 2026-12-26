@@ -820,9 +820,34 @@
   const blkKey = () => ['yt', 'cl', 'ott', 'mu'].map((k) => { const y = blkRaw(k); return y.on + ':' + (y.until > Date.now() ? y.until : 0); }).join('|') + ':' + (ptv().claudeStudy ? 1 : 0) + ':' + ottSites().join(',') + ':' + muSites().join(',');
   const mmss = (ms) => { const t = Math.ceil(ms / 1000), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), x = t % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
   const studyNow = () => !!(data.timer && isStudyTimer(data.timer));
+  // v194: turn a blocker back on while it is unlocked and the unused time comes back as points (100% of what is left, but the first 2 minutes of a purchase are always charged).
+  const BLK_MIN_CHARGE = 120000;
+  function blkPaidSegs(k) { // the paid unlocks of one blocker (switch, block page, Shop), oldest first
+    const out = [];
+    redLive().forEach((x) => {
+      if (x.refunded || !(x.cost > 0) || x.pending || x.sold) return;
+      let mins = 0;
+      if (x.ytUnlock && x.rewardId === k) mins = +x.mins || +((String(x.name || '').match(/\((\d+) min/) || [])[1]) || 0;
+      else if (x.special && YT_KINDS[x.special] && YT_KINDS[x.special][2] === k) mins = YT_KINDS[x.special][0];
+      else if (k === 'ott' && !x.special && !x.ytUnlock) { const rw = (data.rewards || []).find((r) => r.id === x.rewardId); if (rw && rw.ottH > 0) mins = rw.ottH * 60; }
+      if (mins > 0) out.push({ x, ms: mins * 60000, t: x.updatedAt || midOf(x.date) });
+    });
+    return out.sort((a, b) => a.t - b.t);
+  }
+  function blkRefundCalc(k) {
+    const now = Date.now(), rem = Math.max(0, (+(data.settings[k] || {}).until || 0) - now); if (!(rem > 0)) return null;
+    let prevEnd = 0; const c = [];
+    blkPaidSegs(k).forEach((q) => { const start = Math.max(q.t, prevEnd), end = start + q.ms; prevEnd = end; if (end > now) c.push({ x: q.x, ms: q.ms, rate: q.x.cost / q.ms }); });
+    if (!c.length) return null;
+    let left = rem, took = 0, pts = 0; const bought = c.reduce((n, q) => n + q.ms, 0);
+    for (let i = c.length - 1; i >= 0 && left > 0; i--) { const t = Math.min(c[i].ms, left); left -= t; took += t; pts += c[i].rate * t; }
+    const used = Math.max(0, bought - took);
+    if (used < BLK_MIN_CHARGE) pts -= c[c.length - 1].rate * (BLK_MIN_CHARGE - used);
+    return { pts: Math.floor(Math.max(0, pts)), ms: took, items: c.map((q) => q.x) };
+  }
   function blkSub(k) {
     const y = blkInfo(k), v = ptv(), study = studyNow(), B = BLK[k];
-    return !y.on ? `Off. Turn on to block ${B.name}` : y.unlocked ? `Unlocked · <b>${mmss(y.left)}</b> left` : study && (k === 'yt' || (k === 'cl' && v.claudeStudy)) ? 'Open while you study' : `Blocked · unlock ${v[B.price]} pts · ${v[B.min]} min`;
+    return !y.on ? `Off. Turn on to block ${B.name}` : y.unlocked ? `Unlocked · <b>${mmss(y.left)}</b> left${(() => { const rf = blkRefundCalc(k); return rf && rf.pts > 0 ? ` · switch on = +${rf.pts} back` : ''; })()}` : study && (k === 'yt' || (k === 'cl' && v.claudeStudy)) ? 'Open while you study' : `Blocked · unlock ${v[B.price]} pts · ${v[B.min]} min`;
   }
   function blkPillHtml(k) {
     const y = blkInfo(k), B = BLK[k], study = studyNow();
@@ -846,7 +871,7 @@
       <div class="blk-rows">${blkPillHtml('yt')}${blkPillHtml('cl')}${blkPillHtml('ott')}${blkPillHtml('mu')}</div>
       <div id="ott-sites">${ottSitesHtml()}</div><div id="mu-sites">${siteListHtml('mu')}</div>
       <div class="note" style="margin-top:10px" id="ext-status">${extStatus()}</div>
-      <div class="note" style="margin-top:6px">Switch on to block a site at any time. Tap the switch while it is blocked to pay for a timed unlock, or buy an unlock in the Shop. YouTube stays open while a study timer runs; Claude, the OTT sites and the music sites do not. Change Claude's in Points settings.</div></div>`;
+      <div class="note" style="margin-top:6px">Switch on to block a site at any time. Tap the switch while it is blocked to pay for a timed unlock, or buy an unlock in the Shop. Switch it back on while it is unlocked and the unused time comes back as points (the first 2 minutes of an unlock are always charged). YouTube stays open while a study timer runs; Claude, the OTT sites and the music sites do not. Change Claude's in Points settings.</div></div>`;
   function ytTick() {
     ['yt', 'cl', 'ott', 'mu'].forEach((k) => {
       const el = $('#' + k + '-pill'); if (!el) return;
@@ -877,11 +902,18 @@
     const y = blkInfo(k), v = ptv(), B = BLK[k], price = v[B.price], mins = v[B.min]; data.settings[k] = data.settings[k] || { on: false, until: 0 };
     const done = (msg) => { touch(data.settings); persist(true); render(); if (msg) toast(msg); };
     if (!y.on) { data.settings[k].on = true; data.settings[k].until = 0; done(`${B.name} is blocked`); return; }
-    if (y.unlocked) { data.settings[k].until = 0; done(`${B.name} blocked again`); return; }
+    if (y.unlocked) {
+      const rf = blkRefundCalc(k), prevUntil = data.settings[k].until; let rec = null;
+      if (rf) { rf.items.forEach((x) => { x.refunded = true; touch(x); }); }
+      if (rf && rf.pts > 0) { rec = touch({ id: uid(), rewardId: k, name: `${B.name} refund (${Math.round(rf.ms / 60000)} min unused)`, cost: -rf.pts, date: todayStr(), ytRefund: true }); data.redemptions.push(rec); ptLog(`${B.name} blocked again: ${rf.pts} points back for ${Math.round(rf.ms / 60000)} unused minutes`); }
+      data.settings[k].until = 0; touch(data.settings); persist(true); render();
+      toast(rec ? `${B.name} blocked again · +${rf.pts} points back for ${Math.round(rf.ms / 60000)} unused min` : `${B.name} blocked again`, () => { if (rec) { rec.deleted = true; touch(rec); } if (rf) rf.items.forEach((x) => { x.refunded = false; touch(x); }); data.settings[k].until = prevUntil; touch(data.settings); persist(true); render(); });
+      return;
+    }
     const A = computePoints().A;
     const pay = () => {
       if (computePoints().A < price) { toast(`You need ${price} points (you have ${computePoints().A})`); return; }
-      if (price > 0) { data.redemptions.push(touch({ id: uid(), rewardId: k, name: `${B.name} unlock (${mins} min)`, cost: price, date: todayStr(), ytUnlock: true })); ptLog(`${B.name} unlocked for ${mins} min (${price} points)`); }
+      if (price > 0) { data.redemptions.push(touch({ id: uid(), rewardId: k, name: `${B.name} unlock (${mins} min)`, cost: price, mins, date: todayStr(), ytUnlock: true })); ptLog(`${B.name} unlocked for ${mins} min (${price} points)`); }
       data.settings[k].until = Date.now() + mins * 60000; done(`${B.name} unlocked for ${mins} min`);
     };
     choiceModal(`Unlock ${B.name}?`, `<p style="line-height:1.55">${B.name} stays open for <b>${mins} minutes</b>, then blocks itself again. It costs <b>${price} points</b> (you have ${A}).${A < price ? ' You do not have enough yet.' : ''}</p>`,
@@ -2728,8 +2760,10 @@
   //  VERSION + RULES PAGE
   //  Keep APP_VERSION in step with the cache name in sw.js, add a line to CHANGELOG, and update rulesBody() whenever a rule changes.
   // =====================================================================
-  const APP_VERSION = 193, APP_DATE = '25 Dec 2026';
+  const APP_VERSION = 195, APP_DATE = '25 Dec 2026';
   const CHANGELOG = [
+    [195, '27 Dec', 'Main topics revamp: topics are grouped into To plan, Planned, Studied and Covered. The tick now selects topics for bulk actions (Add to timeline, Mark covered, Delete). Every topic can always add another block (+ Another), so a planned topic is no longer a dead end. Covered topics sit in a collapsed list with Restore.'],
+    [194, '27 Dec', 'Blockers refund unused time: turn a blocker back on while it is unlocked and the minutes you did not use come back as points, in proportion to what you paid (the first 2 minutes of an unlock are always charged). Works for YouTube, Claude, OTT and Music, whether you paid with the switch, the extension block page or the Shop. The pill shows how many points you would get back; Undo is on the toast.'],
     [193, '27 Dec', 'Desktop side menu: Habits shows "1 of 3 left" with a progress bar (turns green when all are done; follows night mode). The Sleepy checklist is now collapsible and closed by default (it opens when you tap I\'m sleepy or start a nap).'],
     [192, '26 Dec', 'Fix: in night mode a Streak shield protected the calendar date instead of the night it was bought in, so a shield bought after midnight missed its day. Shields (and boss-loot shields) now follow the night; shields you already bought are corrected automatically.'],
     [191, '25 Dec', 'Extension 1.12: the YouTube unlock on the block page opens at once and pays in the background (if the payment fails, the block returns with the reason). The Claude safe code is now checked on the block page itself, so it can no longer hang on "Checking". After updating the extension, press its reload arrow on the extensions page.'],
@@ -3357,18 +3391,27 @@
     const todo = items.filter((i) => !i.done && !plannedOf(i.text) && !studied(i.text));
     const recent = recentBlocks(date);
     const idx = topicIndex(), q = (ui.imp.q || '').trim().toLowerCase();
+    // v195: the tick now SELECTS topics for bulk actions; sections show where every topic stands; every row can always add another block
+    const sel = ui.imp.sel instanceof Set ? ui.imp.sel : (ui.imp.sel = new Set());
+    [...sel].forEach((id) => { if (!items.some((x) => x.id === id && !x.done)) sel.delete(id); });
     const row = (i) => {
       const pb = plannedOf(i.text), sd = studied(i.text);
-      return `<li class="${i.done || sd ? 'done' : ''}">
-        <input type="checkbox" data-change="imp-done" data-id="${i.id}" ${i.done ? 'checked' : ''} aria-label="Covered">
+      return `<li class="${sel.has(i.id) ? 'sel' : ''}">
+        <input type="checkbox" data-change="imp-sel" data-id="${i.id}" ${sel.has(i.id) ? 'checked' : ''} aria-label="Select this topic">
         <div class="imp-wrap"><input class="imp-item" data-bind="imp-item" data-id="${i.id}" value="${esc(i.text)}" aria-label="Topic"><small class="imp-meta">${esc(topicMeta(idx.get(i.text.trim().toLowerCase())))}${noteTag(i.text)}</small></div>
-        ${sd ? '<span class="ib-state ok">Studied</span>' : ''}
-        ${pb ? `<span class="ib-state">${pb.start}–${pb.end}</span>${sd ? `<span class="ib-add"><button class="btn sm primary" data-action="ib-add" data-id="${i.id}" title="Study it again: add another block to the timeline">+ Timeline</button></span>` : ''}`
-          : `<span class="ib-add"><button class="btn sm primary" data-action="ib-add" data-id="${i.id}" title="Add to the timeline">+ Timeline</button><button class="btn sm" data-action="ib-more" data-id="${i.id}" aria-label="Choose length and time">▾</button></span>`}
+        ${sd ? '<span class="ib-state ok">Studied</span>' : ''}${pb ? `<span class="ib-state" title="Already on the timeline">${pb.start}–${pb.end}</span>` : ''}
+        <span class="ib-add"><button class="btn sm primary" data-action="ib-add" data-id="${i.id}" title="${pb || sd ? 'Add another block of this topic to the timeline' : 'Add to the timeline'}">${pb || sd ? '+ Another' : '+ Timeline'}</button><button class="btn sm" data-action="ib-more" data-id="${i.id}" aria-label="Choose length and time">▾</button></span>
         <button class="imp-x" data-action="imp-del" data-id="${i.id}" aria-label="Remove topic">×</button>
       </li>`;
     };
+    const covRow = (i) => `<li class="done"><span class="imp-wrap"><span class="imp-item">${esc(i.text)}</span></span><button class="btn sm" data-action="imp-uncover" data-id="${i.id}">Restore</button><button class="imp-x" data-action="imp-del" data-id="${i.id}" aria-label="Remove topic">×</button></li>`;
     const shownItems = q ? items.filter((i) => i.text.toLowerCase().includes(q)) : items;
+    const secOf = (i) => (i.done ? 'cov' : studied(i.text) ? 'sd' : plannedOf(i.text) ? 'pl' : 'todo');
+    const secHtml = (key, title, hint) => { const l = shownItems.filter((i) => secOf(i) === key); return l.length ? `<div class="ib-sec"><b>${title}</b> <span class="note">${l.length}${hint ? ' · ' + hint : ''}</span>${key === 'todo' && l.length > 1 ? ' <button class="linkbtn" data-action="imp-sel-todo">Select all</button>' : ''}</div><ul class="imp-list">${l.map(row).join('')}</ul>` : ''; };
+    const covList = shownItems.filter((i) => i.done);
+    const sections = secHtml('todo', 'To plan', 'not on the timeline yet') + secHtml('pl', 'Planned', 'on the timeline, not studied yet') + secHtml('sd', 'Studied', 'time logged on this day')
+      + (covList.length ? `<div class="ib-sec"><button class="linkbtn" data-action="imp-cov-toggle">${ui.imp.cov ? '▾' : '▸'} Covered (${covList.length})</button></div>${ui.imp.cov ? `<ul class="imp-list">${covList.map(covRow).join('')}</ul>` : ''}` : '');
+    const bulk = sel.size ? `<div class="ib-bulk"><b>${sel.size} selected</b><button class="btn sm primary" data-action="imp-bulk-add">Add to ${fmtShort(date)}</button><button class="btn sm" data-action="imp-bulk-cover">Mark covered</button><button class="btn sm" data-action="imp-bulk-del">Delete</button><button class="linkbtn" data-action="imp-bulk-clear">Clear</button></div>` : '';
     const have = new Set(items.map((i) => i.text.trim().toLowerCase()));
     const hist = q ? [...idx.values()].filter((e) => e.name.toLowerCase().includes(q) && !have.has(e.name.trim().toLowerCase())).sort((a, b) => (b.last > a.last ? 1 : b.last < a.last ? -1 : b.sec - a.sec)).slice(0, 8) : [];
     ui.imp.res = hist;
@@ -3377,13 +3420,13 @@
          <div class="imp-add"><button class="btn sm primary" data-action="imp-text-done">Save list</button><button class="btn sm" data-action="imp-text-cancel">Cancel</button></div>`
       : `${items.length ? `<div class="ib-bar"><button class="btn sm primary" data-action="ib-add-all" ${todo.length ? '' : 'disabled'}>Add ${todo.length || 'all'} to ${fmtShort(date)}</button><span class="note">one after another, in free slots</span></div>` : ''}
          <div class="imp-search"><input id="imp-q" type="text" data-bind="imp-q" placeholder="Search your topics…" value="${esc(ui.imp.q || '')}" autocomplete="off"></div>
-         <ul class="imp-list">${shownItems.map(row).join('')}</ul>
+         ${bulk}${sections}
          ${q && !shownItems.length ? '<p class="note imp-empty">No main topic matches.</p>' : ''}
          ${hist.length ? `<div class="ib-recent"><div class="lbl">From your history <span class="note">topics you have studied</span></div><ul class="imp-list">${hist.map((e, k) => `<li class="hist-li"><div class="imp-wrap"><span class="imp-item hist"><span class="dot" style="background:${cat(e.type).color}"></span>${esc(e.name)}</span><small class="imp-meta">${esc(topicMeta(e))}${noteTag(e.name)}</small>${topicNotesHtml(e.name, 'h:' + e.name.toLowerCase())}</div><span class="ib-add"><button class="btn sm primary" data-action="ib-hist" data-i="${k}" title="Add to the timeline">+ Timeline</button><button class="btn sm" data-action="ib-hist-more" data-i="${k}" aria-label="Choose day, length and time">▾</button><button class="btn sm" data-action="ib-hist-main" data-i="${k}" title="Keep in Main topics">+ Main</button></span></li>`).join('')}</ul></div>` : ''}
          ${items.length ? '' : '<p class="note imp-empty">Keep the topics you must not forget here, then add each to the timeline with one tap.</p>'}
          <div class="imp-add"><input id="imp-new" type="text" placeholder="Add a topic…" autocomplete="off"><button class="btn sm primary" data-action="imp-add">Add</button></div>
          ${recent.length ? `<div class="ib-recent"><div class="lbl">Recent blocks <span class="note">tap to add to this day</span></div><div class="ib-chips">${recent.map((e, k) => `<button class="ib-chip" data-action="ib-recent" data-i="${k}" title="${e.start}"><span class="dot" style="background:${cat(e.type).color}"></span>${esc(e.topic)} <small>${fmtDur(e.minutes)}</small></button>`).join('')}</div></div>` : ''}
-         <div class="imp-foot"><button class="linkbtn" data-action="imp-text">Edit as text / paste a list</button>${items.some((i) => i.done) ? '<button class="linkbtn" data-action="imp-clear">Remove ticked</button>' : ''}</div>`;
+         <div class="imp-foot"><button class="linkbtn" data-action="imp-text">Edit as text / paste a list</button>${items.some((i) => i.done) ? '<button class="linkbtn" data-action="imp-clear">Remove covered</button>' : ''}</div>`;
     return `<div class="card imp">
       <div class="ib-head"><input class="imp-title" data-bind="imp-title" value="${esc(data.important.title)}" aria-label="Note title"><button class="btn sm" data-action="ib-toggle">${open ? 'Hide' : 'Show'}</button></div>
       ${open ? body : `<p class="note ib-sum">${items.length} ${items.length === 1 ? 'topic' : 'topics'} · ${todo.length} to plan${recent.length ? ` · ${recent.length} recent blocks` : ''}</p>`}
@@ -6769,6 +6812,25 @@
       persist(true); render();
       toast(`Removed ${done.length} ticked ${done.length === 1 ? 'topic' : 'topics'}`, () => { done.forEach((i) => { i.deleted = false; touch(i); }); persist(true); render(); });
     },
+    'imp-sel-todo': () => { const date = ttDate(), plan = resolvePlan(date); impItems().filter((i) => !i.done && !plan.blocks.some((b) => (b.topic || '').toLowerCase() === i.text.toLowerCase()) && !live(data.sessions).some((x) => x.date === date && skind(x) === 'study' && x.topic.toLowerCase() === i.text.toLowerCase())).forEach((i) => ui.imp.sel.add(i.id)); render(); },
+    'imp-bulk-clear': () => { ui.imp.sel = new Set(); render(); },
+    'imp-cov-toggle': () => { ui.imp.cov = !ui.imp.cov; render(); },
+    'imp-uncover': (el) => { const it = data.important.items.find((x) => x.id === el.dataset.id); if (it) { it.done = false; touch(it); persist(true); render(); } },
+    'imp-bulk-add': () => {
+      const date = ttDate(), ids = [...(ui.imp.sel || [])], added = [];
+      impItems().filter((i) => ids.includes(i.id)).forEach((i) => { const b = addBlock(date, { topic: i.text, priority: i.prio || 'medium' }, true); if (b) added.push(b.id); });
+      ui.imp.sel = new Set();
+      if (!added.length) { render(); toast('No room left on that day'); return; }
+      toast(`Added ${added.length} ${added.length === 1 ? 'topic' : 'topics'} to the timeline`, () => savePlan(date, (next) => { next.blocks = next.blocks.filter((x) => !added.includes(x.id)); }));
+    },
+    'imp-bulk-cover': () => {
+      const ids = [...(ui.imp.sel || [])], its = impItems().filter((i) => ids.includes(i.id)); its.forEach((i) => { i.done = true; touch(i); }); ui.imp.sel = new Set(); persist(true); render();
+      toast(`${its.length} ${its.length === 1 ? 'topic' : 'topics'} marked covered`, () => { its.forEach((i) => { i.done = false; touch(i); }); persist(true); render(); });
+    },
+    'imp-bulk-del': () => {
+      const ids = [...(ui.imp.sel || [])], its = impItems().filter((i) => ids.includes(i.id)); its.forEach((i) => { i.deleted = true; touch(i); }); ui.imp.sel = new Set(); persist(true); render();
+      toast(`Removed ${its.length} ${its.length === 1 ? 'topic' : 'topics'}`, () => { its.forEach((i) => { i.deleted = false; touch(i); }); persist(true); render(); });
+    },
     'imp-text': () => { ui.imp.text = true; render(); },
     'imp-text-cancel': () => { ui.imp.text = false; render(); },
     'imp-text-done': () => {
@@ -7110,6 +7172,7 @@
     },
     'sg-break': (el) => { data.settings.sugBreak = !!el.checked; touch(data.settings); persist(true); suggSync(); render(); },
     'topic-subject': (el) => { const t = data.topics.find((x) => x.id === el.dataset.id); if (t) { if (el.value) t.subjectId = el.value; else delete t.subjectId; touch(t); persist(true); render(); } },
+    'imp-sel': (el) => { const id = el.dataset.id; if (!(ui.imp.sel instanceof Set)) ui.imp.sel = new Set(); if (el.checked) ui.imp.sel.add(id); else ui.imp.sel.delete(id); render(); },
     'imp-done': (el) => { const it = data.important.items.find((x) => x.id === el.dataset.id); if (it) { it.done = !!el.checked; touch(it); persist(true); render(); } },
     'block-mode': (el) => { data.settings.blockMode = el.value === 'countdown' ? 'countdown' : 'stopwatch'; touch(data.settings); persist(true); toast('Updated'); },
     'block-min': (el) => { data.settings.blockMin = Math.min(480, Math.max(5, parseInt(el.value, 10) || 60)); touch(data.settings); persist(true); toast('Updated'); },
